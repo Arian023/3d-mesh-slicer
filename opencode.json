@@ -4,6 +4,16 @@
       "svelte": {
         "type": "remote",
         "url": "https://mcp.svelte.dev/mcp"
+      },
+      "chrome-devtools": {
+        "type": "local",
+        "command": [
+          "pnpm",
+          "dlx",
+          "chrome-devtools-mcp@latest",
+          "--autoConnect",
+          "--no-usage-statistics"
+        ]
       }
     }
   }

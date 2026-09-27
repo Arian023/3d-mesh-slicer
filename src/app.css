@@ -1,6 +1,13 @@
 /* Tema Material 3 baseline (seed #6750A4) + estilos base app. */
 /* m3-svelte aporta mixins/funciones vía vite-plugin-functions-mixins. */
 
+/* Densidad M3: el snippet oficial de tema la define como función; aquí es
+   identidad (densidad estándar). Sin esto el plugin avisa "Unknown function"
+   y el CSS resultante queda inválido (los botones pierden su altura). */
+@function --m3-density(--size) {
+  result: var(--size);
+}
+
 :root {
   --m3-font: system-ui, 'Segoe UI', Roboto, sans-serif;
 

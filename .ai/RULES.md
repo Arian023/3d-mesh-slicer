@@ -14,7 +14,6 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   estanca: capturar con try/catch, no basta con comprobar `status()` después.
 
 ## Three.js: soldadura de vértices (crítico)
-
 - `mergeVertices` solo fusiona vértices si **todos los atributos coinciden**.
   Como cada cara trae su propia normal/uv, un soup STL **nunca suelda** tal cual.
 - Procedimiento obligatorio antes de fusionar:
@@ -24,6 +23,10 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   quedan inertes) y los booleanos Manifold (Fase 3+).
 - `STLLoader` devuelve geometría **no indexada** (sopa). Toda la selección y la
   conversión a Manifold asumen geometría indexada y soldada tras la carga.
+- three r169+: `TransformControls` **ya no es un `Object3D`** (ahora extiende
+  `Controls`). A la escena se añade `controls.getHelper()`; añadir el control
+  falla con `Object3D.add: object not an instance of THREE.Object3D`.
+  `attach/detach/setMode/setSize/.object/dispose` siguen en el control.
 
 ## Manifold + Vite (WASM)
 
@@ -52,17 +55,20 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
 
 ## m3-svelte 7.x + Vite
 
-- `vite.config.ts` necesita **ambas** cosas:
-  `functionsMixins({ deps: ['m3-svelte'] })` y `resolve.conditions: ['style']`
-  (los CSS globales `etc/styles.css` y `etc/recommended-styles.css` solo se
-  exportan bajo la condición `style`; sin esto el build falla con
-  `rolldown:vite-resolve`).
-- Restricciones: NO se puede pasar `class` a los componentes; `LinearProgress`
-  y progresos exigen prop accesible (`title` o `aria-labelledby`);
-  `ListItem` usa snippets `{#snippet leading()}` / `{#snippet trailing()}`;
-  `Button` modo etiqueta envuelve un `<input>` real.
-- Los avisos `Unknown function --m3-density` del plugin durante el build son
-  inocuos (el snippet de tema completo los definiría).
+- `vite.config.ts` necesita `functionsMixins({ deps: ['m3-svelte'] })` y la
+  condición `style` para los CSS globales (`etc/styles.css`,
+  `etc/recommended-styles.css`).
+- **Crítico:** `resolve.conditions` en Vite 8 **reemplaza** las conditions por
+  defecto (`defaultClientConditions = ["module","browser","development|production"]`),
+  no las añade. Poner solo `['style']` hace que `svelte` resuelva a su build de
+  **servidor** (`index-server`) y `mount()` falle en dev con
+  `lifecycle_function_unavailable`. Forma correcta:
+  `conditions: [...defaultClientConditions, 'style']` (importado de `'vite'`).
+  Tras cambiarlo hay que **reiniciar** `pnpm dev` (y borrar `node_modules/.vite`).
+- Definir en el tema propio la función que el snippet oficial aportaría:
+  `@function --m3-density(--size) { result: var(--size); }`. Sin esto el plugin
+  avisa `Unknown function` y deja `height: --m3-density(...)` inválido en el CSS
+  (los botones pierden su altura).
 
 ## Flujo de trabajo del repo
 

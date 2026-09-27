@@ -90,7 +90,9 @@ export class ThreeEngine {
     this.transform.addEventListener('dragging-changed', (e) => {
       this.orbit.enabled = !(e as unknown as { value: boolean }).value;
     });
-    this.scene.add(this.transform as unknown as THREE.Object3D);
+    // Desde three r169 TransformControls ya no es un Object3D: a la escena
+    // se añade su helper (gizmo/planos), no el control.
+    this.scene.add(this.transform.getHelper());
 
     // Raycaster compartido (Fase 2 lo reutiliza para pincel/región/lazo).
     this.raycaster.params.Line = { threshold: 0.5 } as never;
@@ -340,6 +342,7 @@ export class ThreeEngine {
   dispose() {
     window.removeEventListener('resize', this.handleResize);
     this.transform.detach();
+    this.scene.remove(this.transform.getHelper());
     this.transform.dispose();
     this.orbit.dispose();
     this.renderer.dispose();
