@@ -147,7 +147,10 @@ export class ThreeEngine {
   async loadSTLBuffer(buffer: ArrayBuffer, fileName: string): Promise<Piece> {
     let geometry = this.loader.parse(buffer);
     // Soldar vértices duplicados: imprescindible para adyacencia (Fase 2)
-    // y para booleanos manifold estancos (Fase 3+).
+    // y para booleanos manifold estancos (Fase 3+). mergeVertices solo suelda
+    // si los atributos coinciden: se eliminan normal/uv y se fusiona por posición.
+    geometry.deleteAttribute('normal');
+    geometry.deleteAttribute('uv');
     geometry = mergeVertices(geometry, 1e-4);
     geometry.computeVertexNormals();
     geometry.computeBoundingBox();
@@ -195,6 +198,35 @@ export class ThreeEngine {
     }
     const buffer = await file.arrayBuffer();
     return this.loadSTLBuffer(buffer, file.name);
+  }
+
+  /** Añade una geometría ya procesada (p. ej. salida de Manifold) como pieza. */
+  async addGeometry(
+    geometry: THREE.BufferGeometry,
+    name: string,
+    color: string,
+    fitCamera = false,
+  ): Promise<Piece> {
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    pieceCounter += 1;
+    const material = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(color),
+      metalness: 0.08,
+      roughness: 0.55,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = name;
+    const piece: Piece = { id: `pieza-${pieceCounter}`, name, mesh, color };
+    this.scene.add(mesh);
+    this.pieces.push(piece);
+    this.activePieceId = piece.id;
+    this.selection.ensure(mesh);
+    if (fitCamera) this.fitCameraToObject(mesh);
+    this.events.onPiecesChanged();
+    return piece;
   }
 
   fitCameraToObject(obj: THREE.Object3D) {

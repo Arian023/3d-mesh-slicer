@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { Button, ConnectedButtons, Card, Slider } from 'm3-svelte';
+  import { Button, ConnectedButtons, Card, Slider, LinearProgress, snackbar } from 'm3-svelte';
   import { appState } from '../lib/stores.svelte.js';
+  import { splitActiveByPlane } from '../lib/three/manifold.js';
   import type { ThreeEngine } from '../lib/three/engine.js';
 
   let { engine, viewportRef }: { engine: ThreeEngine | null; viewportRef: { openFileDialog: () => void } | null } =
@@ -41,6 +42,31 @@
     refreshCount();
     appState.statusMessage =
       op === 'clear' ? 'Selección limpiada' : `${op}: ${n.toLocaleString('es')} caras`;
+  }
+
+  async function cutByPlane() {
+    if (!engine || appState.busy) return;
+    appState.busy = true;
+    appState.busyLabel = 'Preparando corte…';
+    try {
+      const res = await splitActiveByPlane(
+        engine,
+        appState.planeAxis,
+        appState.planeOffset,
+        (label) => (appState.busyLabel = label),
+      );
+      appState.statusMessage =
+        `Corte OK: ${res.nameA} (${res.trisA.toLocaleString('es')} tris) + ` +
+        `${res.nameB} (${res.trisB.toLocaleString('es')} tris)`;
+      snackbar('Corte por plano completado', undefined, true);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      appState.statusMessage = `Corte fallido: ${msg}`;
+      snackbar(`Corte fallido: ${msg}`, undefined, true);
+    } finally {
+      appState.busy = false;
+      appState.busyLabel = '';
+    }
   }
 </script>
 
@@ -194,6 +220,19 @@
       <span>Relieve</span>
       <Slider bind:value={appState.reliefDepth} min={0} max={10} step={0.5} format={(n) => `${n.toFixed(1)} mm`} />
     </div>
+    <div class="row">
+      <Button
+        variant="filled"
+        disabled={appState.pieces.length === 0 || appState.busy}
+        onclick={() => void cutByPlane()}
+      >
+        {appState.busy ? 'Cortando…' : 'Cortar por plano'}
+      </Button>
+    </div>
+    {#if appState.busy}
+      <LinearProgress percent={50} title={appState.busyLabel || 'Procesando'} />
+      <div class="busy-label">{appState.busyLabel}</div>
+    {/if}
 
     <div class="status">{appState.statusMessage}</div>
   </div>
