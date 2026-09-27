@@ -7,6 +7,11 @@
 
   let container: HTMLDivElement;
   let fileInput: HTMLInputElement;
+  let lassoCanvas: HTMLCanvasElement;
+
+  let painting = false;
+  let lassoPoints: Array<{ x: number; y: number }> = [];
+  let lastSyncActive: string | null = null;
 
   function syncPieces() {
     if (!engine) return;
@@ -18,6 +23,11 @@
       triangleCount: Math.round(p.mesh.geometry.attributes.position.count / 3),
     }));
     appState.activePieceId = engine.activePieceId;
+    appState.selectedCount = engine.activePieceId
+      ? engine.selection.countFor(
+          engine.pieces.find((p) => p.id === engine!.activePieceId)!.mesh,
+        )
+      : 0;
     appState.touch();
   }
 
@@ -34,6 +44,56 @@
     }
   }
 
+  function refreshCount() {
+    if (!engine?.activePieceId) {
+      appState.selectedCount = 0;
+      return;
+    }
+    const p = engine.pieces.find((p) => p.id === engine!.activePieceId);
+    appState.selectedCount = p ? engine.selection.countFor(p.mesh) : 0;
+  }
+
+  function paintAt(e: PointerEvent) {
+    if (!engine || !appState.selectionMode) return;
+    const mesh = engine.getActiveMesh();
+    if (!mesh) return;
+    const ndc = engine.ndcFromEvent(e);
+    const erase = e.altKey;
+    if (appState.selectionMode === 'brush') {
+      const r = engine.brushRadiusWorld(appState.brushSize / 60);
+      engine.selection.brush(mesh, engine.camera, ndc, r, erase);
+      refreshCount();
+    } else if (appState.selectionMode === 'region' && e.type === 'pointerdown') {
+      engine.selection.region(mesh, engine.camera, ndc, appState.regionAngle, erase);
+      refreshCount();
+    }
+  }
+
+  function drawLasso() {
+    const ctx = lassoCanvas.getContext('2d');
+    if (!ctx) return;
+    const rect = lassoCanvas.getBoundingClientRect();
+    lassoCanvas.width = rect.width;
+    lassoCanvas.height = rect.height;
+    ctx.clearRect(0, 0, rect.width, rect.height);
+    if (lassoPoints.length < 2) return;
+    ctx.beginPath();
+    ctx.moveTo(lassoPoints[0].x, lassoPoints[0].y);
+    for (const p of lassoPoints) ctx.lineTo(p.x, p.y);
+    ctx.closePath();
+    ctx.strokeStyle = '#ff5a2a';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 90, 42, 0.08)';
+    ctx.fill();
+  }
+
+  function canvasPos(e: PointerEvent) {
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
   onMount(() => {
     const eng = new ThreeEngine(container, {
       onPiecesChanged: syncPieces,
@@ -44,24 +104,85 @@
 
     const onDragOver = (e: DragEvent) => {
       e.preventDefault();
-      appState.isDraggingFile = true;
+      if (e.dataTransfer?.types.includes('Files')) appState.isDraggingFile = true;
     };
-    const onDragLeave = (e: DragEvent) => {
-      if (e.target === container) appState.isDraggingFile = false;
-    };
+    const onDragLeave = () => (appState.isDraggingFile = false);
     const onDrop = async (e: DragEvent) => {
       e.preventDefault();
       appState.isDraggingFile = false;
       if (e.dataTransfer?.files) await handleFiles(e.dataTransfer.files);
     };
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (!engine || !appState.selectionMode) return;
+      if (e.button !== 0 || !e.target) return;
+      const target = e.target as HTMLElement;
+      if (target !== engine.renderer.domElement && target !== lassoCanvas) return;
+      const mesh = engine.getActiveMesh();
+      if (!mesh) return;
+      engine.selection.ensure(mesh);
+      painting = true;
+      engine.orbit.enabled = false;
+      engine.transform.detach();
+      if (appState.selectionMode === 'lasso') {
+        lassoPoints = [canvasPos(e)];
+        drawLasso();
+        lassoCanvas.setPointerCapture(e.pointerId);
+      } else {
+        paintAt(e);
+        (engine.renderer.domElement as HTMLElement).setPointerCapture(e.pointerId);
+      }
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (!painting || !engine) return;
+      if (appState.selectionMode === 'lasso') {
+        lassoPoints.push(canvasPos(e));
+        drawLasso();
+      } else if (appState.selectionMode === 'brush') {
+        paintAt(e);
+      }
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (!painting || !engine) return;
+      painting = false;
+      engine.orbit.enabled = true;
+      if (appState.selectionMode === 'lasso' && lassoPoints.length > 2) {
+        const mesh = engine.getActiveMesh();
+        if (mesh) {
+          lassoPoints.push(canvasPos(e));
+          const rect = lassoCanvas.getBoundingClientRect();
+          engine.selection.lasso(mesh, engine.camera, lassoPoints, rect, e.altKey);
+          refreshCount();
+        }
+        lassoPoints = [];
+        drawLasso();
+      }
+      // Re-enganchar gizmo si había modo de transformación.
+      if (appState.transformMode) engine.setTransformMode(appState.transformMode);
+    };
+
+    // Shift+rueda ajusta el tamaño del pincel sin mover la cámara.
+    const onWheel = (e: WheelEvent) => {
+      if (!e.shiftKey || appState.selectionMode !== 'brush') return;
+      e.preventDefault();
+      appState.brushSize = Math.min(60, Math.max(1, appState.brushSize + (e.deltaY < 0 ? 2 : -2)));
+    };
+
     container.addEventListener('dragover', onDragOver);
     container.addEventListener('dragleave', onDragLeave);
     container.addEventListener('drop', onDrop);
+    container.addEventListener('pointerdown', onPointerDown);
+    container.addEventListener('pointermove', onPointerMove);
+    container.addEventListener('pointerup', onPointerUp);
+    container.addEventListener('wheel', onWheel, { passive: false });
 
-    // Sincroniza modo de transformación y pieza activa desde el estado global.
     const interval = setInterval(() => {
       if (!engine) return;
-      engine.setActivePiece(appState.activePieceId);
+      if (appState.activePieceId !== lastSyncActive) {
+        lastSyncActive = appState.activePieceId;
+        engine.setActivePiece(appState.activePieceId);
+        refreshCount();
+      }
     }, 300);
 
     return () => {
@@ -69,6 +190,10 @@
       container.removeEventListener('dragover', onDragOver);
       container.removeEventListener('dragleave', onDragLeave);
       container.removeEventListener('drop', onDrop);
+      container.removeEventListener('pointerdown', onPointerDown);
+      container.removeEventListener('pointermove', onPointerMove);
+      container.removeEventListener('pointerup', onPointerUp);
+      container.removeEventListener('wheel', onWheel);
       eng.dispose();
       engine = null;
     };
@@ -79,7 +204,13 @@
   }
 </script>
 
-<div class="viewport-wrap" bind:this={container} class:dragging={appState.isDraggingFile}>
+<div
+  class="viewport-wrap"
+  bind:this={container}
+  class:dragging={appState.isDraggingFile}
+  class:painting={appState.selectionMode !== null}
+>
+  <canvas class="lasso-layer" bind:this={lassoCanvas}></canvas>
   {#if appState.isDraggingFile}
     <div class="drop-hint">Suelta el .stl aquí</div>
   {/if}
@@ -87,6 +218,16 @@
     <div class="empty-hint">
       <p><strong>Sin modelo</strong></p>
       <p>Arrastra un .stl o pulsa “Subir modelo”.</p>
+    </div>
+  {/if}
+  {#if appState.selectionMode}
+    <div class="mode-hint">
+      {appState.selectionMode === 'brush'
+        ? `Pincel ⌀ ${appState.brushSize} · Alt = borrar · Shift+rueda = tamaño`
+        : appState.selectionMode === 'region'
+          ? `Región ±${appState.regionAngle}° · Alt = borrar`
+          : 'Lazo · arrastra para encerrar · Alt = borrar'}
+      · {appState.selectedCount.toLocaleString('es')} caras
     </div>
   {/if}
 </div>
@@ -117,10 +258,21 @@
     overflow: hidden;
     border: 1px solid var(--m3c-outline-variant);
   }
-  .viewport-wrap :global(canvas) {
+  .viewport-wrap :global(canvas:not(.lasso-layer)) {
     display: block;
     width: 100% !important;
     height: 100% !important;
+  }
+  .lasso-layer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 2;
+  }
+  .painting :global(canvas:not(.lasso-layer)) {
+    cursor: crosshair;
   }
   .dragging {
     outline: 2px dashed var(--m3c-primary);
@@ -137,6 +289,7 @@
     gap: 0.25rem;
     pointer-events: none;
     text-align: center;
+    z-index: 3;
   }
   .drop-hint {
     background: rgba(103, 80, 164, 0.12);
@@ -148,5 +301,17 @@
   }
   .empty-hint p {
     margin: 0;
+  }
+  .mode-hint {
+    position: absolute;
+    left: 0.75rem;
+    bottom: 0.75rem;
+    z-index: 3;
+    font-size: 0.78rem;
+    background: var(--m3c-secondary-container);
+    color: var(--m3c-on-secondary-container);
+    border-radius: var(--m3-shape-full);
+    padding: 0.3rem 0.8rem;
+    pointer-events: none;
   }
 </style>

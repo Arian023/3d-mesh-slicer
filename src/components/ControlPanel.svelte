@@ -8,7 +8,39 @@
 
   function setMode(mode: 'translate' | 'rotate' | 'scale' | null) {
     appState.transformMode = mode;
+    if (mode) appState.selectionMode = null;
     engine?.setTransformMode(mode);
+  }
+
+  function setSelMode(mode: 'brush' | 'region' | 'lasso' | null) {
+    appState.selectionMode = appState.selectionMode === mode ? null : mode;
+    if (appState.selectionMode) {
+      appState.transformMode = null;
+      engine?.setTransformMode(null);
+    }
+  }
+
+  function activeMesh() {
+    return engine?.getActiveMesh() ?? null;
+  }
+
+  function refreshCount() {
+    const mesh = activeMesh();
+    appState.selectedCount = mesh ? engine!.selection.countFor(mesh) : 0;
+  }
+
+  function selOp(op: string) {
+    const mesh = activeMesh();
+    if (!mesh || !engine) return;
+    let n = 0;
+    if (op === 'grow') n = engine.selection.grow(mesh);
+    if (op === 'smooth') n = engine.selection.smooth(mesh);
+    if (op === 'fill') n = engine.selection.fill(mesh);
+    if (op === 'invert') n = engine.selection.invert(mesh);
+    if (op === 'clear') engine.selection.clear(mesh);
+    refreshCount();
+    appState.statusMessage =
+      op === 'clear' ? 'Selección limpiada' : `${op}: ${n.toLocaleString('es')} caras`;
   }
 </script>
 
@@ -80,21 +112,51 @@
       </Button>
     </div>
 
-    <div class="row label">Selección (Fase 2)</div>
+    <div class="row label">Selección ({appState.selectedCount.toLocaleString('es')} caras)</div>
     <ConnectedButtons>
-      <Button variant="outlined" square label>
-        <input type="radio" name="selmode" checked={appState.selectionMode === 'brush'} onchange={() => (appState.selectionMode = 'brush')} />
+      <Button variant="outlined" square label onclick={() => setSelMode('brush')}>
+        <input
+          type="checkbox"
+          checked={appState.selectionMode === 'brush'}
+          readonly
+          tabindex="-1"
+        />
         Pincel
       </Button>
-      <Button variant="outlined" square label>
-        <input type="radio" name="selmode" checked={appState.selectionMode === 'region'} onchange={() => (appState.selectionMode = 'region')} />
+      <Button variant="outlined" square label onclick={() => setSelMode('region')}>
+        <input
+          type="checkbox"
+          checked={appState.selectionMode === 'region'}
+          readonly
+          tabindex="-1"
+        />
         Región
       </Button>
-      <Button variant="outlined" square label>
-        <input type="radio" name="selmode" checked={appState.selectionMode === 'lasso'} onchange={() => (appState.selectionMode = 'lasso')} />
+      <Button variant="outlined" square label onclick={() => setSelMode('lasso')}>
+        <input type="checkbox" checked={appState.selectionMode === 'lasso'} readonly tabindex="-1" />
         Lazo
       </Button>
     </ConnectedButtons>
+
+    <div class="row">
+      <Button variant="tonal" disabled={appState.selectedCount === 0} onclick={() => selOp('grow')}>
+        Crear
+      </Button>
+      <Button variant="tonal" disabled={appState.selectedCount === 0} onclick={() => selOp('smooth')}>
+        Suavizar
+      </Button>
+      <Button variant="tonal" disabled={appState.selectedCount === 0} onclick={() => selOp('fill')}>
+        Rellenar
+      </Button>
+    </div>
+    <div class="row">
+      <Button variant="text" disabled={appState.selectedCount === 0} onclick={() => selOp('invert')}>
+        Invertir
+      </Button>
+      <Button variant="text" disabled={appState.selectedCount === 0} onclick={() => selOp('clear')}>
+        Limpiar sel.
+      </Button>
+    </div>
 
     <div class="slider-row">
       <span>Tamaño pincel</span>

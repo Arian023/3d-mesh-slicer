@@ -6,7 +6,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { TransformMode } from '../stores.svelte.js';
+import { SelectionManager, patchBVH } from './selection.js';
 
 export interface Piece {
   id: string;
@@ -33,6 +35,7 @@ export class ThreeEngine {
   pieces: Piece[] = [];
   activePieceId: string | null = null;
   events: EngineEvents;
+  readonly selection = new SelectionManager();
   private loader = new STLLoader();
   private raycaster = new THREE.Raycaster();
   private container: HTMLElement;
@@ -40,6 +43,7 @@ export class ThreeEngine {
   constructor(container: HTMLElement, events: EngineEvents) {
     this.container = container;
     this.events = events;
+    patchBVH();
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -119,17 +123,32 @@ export class ThreeEngine {
     this.transform.setMode(mode);
   }
 
-  getActiveMesh(): THREE.Mesh | null {
+  getActiveMesh(): THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | null {
     const p = this.pieces.find((p) => p.id === this.activePieceId) ?? this.pieces[0];
     return p?.mesh ?? null;
   }
 
   setActivePiece(id: string | null) {
     this.activePieceId = id;
+    const mesh = this.getActiveMesh();
+    if (mesh) this.selection.ensure(mesh as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>);
+  }
+
+  /** Radio del pincel en unidades de mundo, escalado al tamaño del modelo. */
+  brushRadiusWorld(size01: number): number {
+    const mesh = this.getActiveMesh();
+    if (!mesh) return 1;
+    const geo = mesh.geometry as THREE.BufferGeometry;
+    geo.computeBoundingSphere();
+    const r = geo.boundingSphere?.radius ?? 10;
+    return Math.max(0.05, size01 * r * 1.2);
   }
 
   async loadSTLBuffer(buffer: ArrayBuffer, fileName: string): Promise<Piece> {
-    const geometry = this.loader.parse(buffer);
+    let geometry = this.loader.parse(buffer);
+    // Soldar vértices duplicados: imprescindible para adyacencia (Fase 2)
+    // y para booleanos manifold estancos (Fase 3+).
+    geometry = mergeVertices(geometry, 1e-4);
     geometry.computeVertexNormals();
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
@@ -154,6 +173,7 @@ export class ThreeEngine {
     this.scene.add(mesh);
     this.pieces.push(piece);
     this.activePieceId = piece.id;
+    this.selection.ensure(mesh);
 
     // Re-enganchar gizmo a la pieza activa si hay modo de transformación.
     const mode = this.transform.mode as TransformMode;
@@ -216,6 +236,7 @@ export class ThreeEngine {
     const idx = this.pieces.findIndex((p) => p.id === id);
     if (idx < 0) return;
     const [p] = this.pieces.splice(idx, 1);
+    this.selection.forget(p.mesh);
     if (this.transform.object === p.mesh) this.transform.detach();
     this.scene.remove(p.mesh);
     p.mesh.geometry.dispose();
