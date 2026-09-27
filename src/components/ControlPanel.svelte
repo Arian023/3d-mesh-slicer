@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Button, ConnectedButtons, Card, Slider, LinearProgress, snackbar } from 'm3-svelte';
   import { appState } from '../lib/stores.svelte.js';
-  import { splitActiveByPlane } from '../lib/three/manifold.js';
+  import { splitActiveByPlane, createTenonJoint } from '../lib/three/manifold.js';
   import type { ThreeEngine } from '../lib/three/engine.js';
 
   let { engine, viewportRef }: { engine: ThreeEngine | null; viewportRef: { openFileDialog: () => void } | null } =
@@ -44,6 +44,28 @@
       op === 'clear' ? 'Selección limpiada' : `${op}: ${n.toLocaleString('es')} caras`;
   }
 
+  async function createJoint() {
+    if (!engine || appState.busy) return;
+    appState.busy = true;
+    appState.busyLabel = 'Preparando encastre…';
+    try {
+      const res = await createTenonJoint(
+        engine,
+        appState.reliefDepth,
+        appState.clearance,
+        (label) => (appState.busyLabel = label),
+      );
+      appState.statusMessage = `Encastre OK: ${res.pocketName} + ${res.pinName}`;
+      snackbar('Encastre creado (macho + hembra)', undefined, true);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      appState.statusMessage = `Encastre fallido: ${msg}`;
+      snackbar(`Encastre fallido: ${msg}`, undefined, true);
+    } finally {
+      appState.busy = false;
+      appState.busyLabel = '';
+    }
+  }
   async function cutByPlane() {
     if (!engine || appState.busy) return;
     appState.busy = true;
@@ -227,6 +249,13 @@
         onclick={() => void cutByPlane()}
       >
         {appState.busy ? 'Cortando…' : 'Cortar por plano'}
+      </Button>
+      <Button
+        variant="tonal"
+        disabled={appState.pieces.length === 0 || appState.busy || appState.selectedCount === 0}
+        onclick={() => void createJoint()}
+      >
+        Crear encastre
       </Button>
     </div>
     {#if appState.busy}

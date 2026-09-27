@@ -141,3 +141,203 @@ export async function splitActiveByPlane(
     trisB: Math.round(geoB.attributes.position.count / 3),
   };
 }
+
+// ---------------------------------------------------------------------------
+// Fase 4: encastre macho-hembra (pin + bolsillo con holgura).
+// ---------------------------------------------------------------------------
+
+interface PinSoup {
+  positions: Float32Array;
+  centroid: THREE.Vector3;
+  normal: THREE.Vector3;
+}
+
+/**
+ * Construye un sólido "pin" extruyendo las caras seleccionadas a lo largo de
+ * su normal media: tapa inferior a -depthIn (invertida) + tapa superior a
+ * +depthOut + paredes laterales en las aristas de borde. Coordenadas de mundo.
+ */
+function buildPinSoup(
+  geo: THREE.BufferGeometry,
+  faces: Set<number>,
+  matrix: THREE.Matrix4,
+  depthOut: number,
+  depthIn: number,
+): PinSoup {
+  const index = geo.index;
+  if (!index) throw new Error('La geometría no está indexada.');
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3();
+  const AB = new THREE.Vector3(), AC = new THREE.Vector3(), N = new THREE.Vector3();
+  const avgN = new THREE.Vector3();
+  const centroid = new THREE.Vector3();
+  let areaTotal = 0;
+
+  const w = (i: number, out: THREE.Vector3) => out.fromBufferAttribute(pos, i).applyMatrix4(matrix);
+
+  // Primera pasada: normal media (ponderada por área) y centroide.
+  const tris: Array<[THREE.Vector3, THREE.Vector3, THREE.Vector3]> = [];
+  for (const f of faces) {
+    const a = w(index.getX(f * 3), new THREE.Vector3());
+    const b = w(index.getX(f * 3 + 1), new THREE.Vector3());
+    const c = w(index.getX(f * 3 + 2), new THREE.Vector3());
+    tris.push([a, b, c]);
+    AB.subVectors(b, a);
+    AC.subVectors(c, a);
+    N.crossVectors(AB, AC);
+    const area = N.length() / 2;
+    if (area > 1e-12) {
+      N.divideScalar(N.length());
+      avgN.addScaledVector(N, area);
+      centroid.addScaledVector(a, area).addScaledVector(b, area).addScaledVector(c, area);
+      areaTotal += area * 3;
+    }
+  }
+  if (avgN.lengthSq() < 1e-20) throw new Error('La selección no define una superficie válida.');
+  avgN.normalize();
+  centroid.divideScalar(Math.max(areaTotal, 1e-12));
+
+  // Aristas dirigidas de la selección para detectar el borde.
+  const edgeCount = new Map<string, number>();
+  const key = (u: number, v: number) => `${Math.min(u, v)}_${Math.max(u, v)}`;
+  const faceVerts: Array<[number, number, number]> = [];
+  for (const f of faces) {
+    const vs: [number, number, number] = [index.getX(f * 3), index.getX(f * 3 + 1), index.getX(f * 3 + 2)];
+    faceVerts.push(vs);
+    for (const [u, v] of [[vs[0], vs[1]], [vs[1], vs[2]], [vs[2], vs[0]]] as Array<[number, number]>) {
+      const k = key(u, v);
+      edgeCount.set(k, (edgeCount.get(k) ?? 0) + 1);
+    }
+  }
+
+  const out: number[] = [];
+  const push = (p: THREE.Vector3) => out.push(p.x, p.y, p.z);
+  const top = new THREE.Vector3();
+  const bottom = new THREE.Vector3();
+
+  // Tapas: inferior en -depthIn (invertida, normal -n), superior en +depthOut.
+  for (const [a, b, c] of tris) {
+    bottom.copy(avgN).multiplyScalar(-depthIn);
+    push(a.clone().add(bottom)); push(c.clone().add(bottom)); push(b.clone().add(bottom));
+    top.copy(avgN).multiplyScalar(depthOut);
+    push(a.clone().add(top)); push(b.clone().add(top)); push(c.clone().add(top));
+  }
+
+  // Paredes en aristas de borde (las que pertenecen a una sola cara).
+  const pa = new THREE.Vector3(), pb = new THREE.Vector3();
+  for (const [ai, bi, ci] of faceVerts) {
+    const loop: Array<[number, number]> = [[ai, bi], [bi, ci], [ci, ai]];
+    for (const [u, v] of loop) {
+      if ((edgeCount.get(key(u, v)) ?? 0) !== 1) continue;
+      w(u, pa); w(v, pb);
+      const ua = pa.clone().addScaledVector(avgN, -depthIn);
+      const va = pb.clone().addScaledVector(avgN, -depthIn);
+      const ub = pa.clone().addScaledVector(avgN, depthOut);
+      const vb = pb.clone().addScaledVector(avgN, depthOut);
+      push(ua); push(va); push(vb);
+      push(ua); push(vb); push(ub);
+    }
+  }
+
+  return { positions: new Float32Array(out), centroid, normal: avgN };
+}
+
+/** Expande el pin radialmente (en su plano) para labrar la holgura. */
+function expandSoupForClearance(soup: PinSoup, clearance: number): Float32Array {
+  if (clearance <= 0) return soup.positions;
+  const { positions, centroid, normal } = soup;
+  const out = new Float32Array(positions);
+  const v = new THREE.Vector3(), radial = new THREE.Vector3();
+  for (let i = 0; i < out.length; i += 3) {
+    v.set(out[i] - centroid.x, out[i + 1] - centroid.y, out[i + 2] - centroid.z);
+    const along = v.dot(normal);
+    radial.copy(v).addScaledVector(normal, -along);
+    const rl = radial.length();
+    if (rl > 1e-12) {
+      radial.divideScalar(rl);
+      out[i] += radial.x * clearance;
+      out[i + 1] += radial.y * clearance;
+      out[i + 2] += radial.z * clearance;
+    }
+    void along;
+  }
+  return out;
+}
+
+function soupToManifold(
+  mod: ManifoldToplevel,
+  soup: Float32Array,
+): InstanceType<ManifoldToplevel['Manifold']> {
+  const n = soup.length / 3;
+  const triVerts = new Uint32Array(n);
+  for (let i = 0; i < n; i++) triVerts[i] = i;
+  const mesh = new mod.Mesh({ numProp: 3, vertProperties: new Float32Array(soup), triVerts });
+  mesh.merge();
+  try {
+    return mod.Manifold.ofMesh(mesh);
+  } catch {
+    throw new Error('El encastre no forma un sólido válido. Prueba con otra selección.');
+  }
+}
+
+/**
+ * Crea un encastre macho-hembra a partir de la selección pintada:
+ * - Macho: pin simétrico (mitad dentro / mitad fuera, `depth` a cada lado).
+ * - Hembra: bolsillo tallado en la pieza (huella expandida por `clearance`,
+ *   profundidad `depth + clearance`), donde el macho encaja con holgura y
+ *   deja la mitad superior como espiga para la pieza contraria.
+ * Reemplaza la pieza original y añade el macho como pieza nueva.
+ */
+export async function createTenonJoint(
+  engine: ThreeEngine,
+  depth: number,
+  clearance: number,
+  onProgress: (label: string) => void,
+): Promise<{ pocketName: string; pinName: string }> {
+  const src = engine.getActiveMesh();
+  if (!src) throw new Error('No hay pieza activa.');
+  const data = engine.selection.data(src);
+  if (!data || data.selected.size === 0) {
+    throw new Error('Pinta primero la zona del encastre (pincel, región o lazo).');
+  }
+  if (depth <= 0) throw new Error('El relieve debe ser mayor que 0.');
+  const srcPiece = engine.pieces.find((p) => p.id === engine.activePieceId);
+
+  onProgress('Cargando motor geométrico…');
+  const mod = await manifold();
+  await new Promise((r) => setTimeout(r, 30));
+
+  onProgress('Construyendo macho…');
+  await new Promise((r) => setTimeout(r, 10));
+  const geo = src.geometry;
+  const c = Math.max(clearance, 0);
+  const pin = buildPinSoup(geo, data.selected, src.matrixWorld, depth, depth);
+  const pinM = soupToManifold(mod, pin.positions);
+  if (pinM.isEmpty()) throw new Error('El macho generado está vacío.');
+
+  onProgress('Tallando hembra…');
+  await new Promise((r) => setTimeout(r, 10));
+  // El cortador sobresale un poco por arriba para abrir un borde limpio y
+  // baja depth + holgura para dejar sitio al macho con juego en el fondo.
+  const cutterSoup = buildPinSoup(geo, data.selected, src.matrixWorld, c, depth + c);
+  const cutter = soupToManifold(mod, expandSoupForClearance(cutterSoup, c));
+  const baked = bakedWorldGeometry(src);
+  const base = geometryToManifold(mod, baked);
+  const pocket = base.subtract(cutter);
+  if (pocket.isEmpty()) throw new Error('El bolsillo vació la pieza: reduce el relieve.');
+
+  onProgress('Reconstruyendo piezas…');
+  await new Promise((r) => setTimeout(r, 10));
+  const pocketGeo = manifoldToGeometry(pocket);
+  const pinGeo = manifoldToGeometry(pinM);
+
+  const baseName = srcPiece?.name.replace(/\.stl$/i, '') ?? 'pieza';
+  const color = srcPiece?.color ?? '#6750a4';
+  engine.removePiece(srcPiece?.id ?? engine.activePieceId!);
+  const pocketPiece = await engine.addGeometry(pocketGeo, `${baseName} ◇ hembra`, color);
+  await engine.addGeometry(pinGeo, `${baseName} ◆ macho`, '#b3261e');
+  engine.setActivePiece(pocketPiece.id);
+
+  return { pocketName: pocketPiece.name, pinName: `${baseName} ◆ macho` };
+}
