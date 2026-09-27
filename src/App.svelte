@@ -1,89 +1,116 @@
-<script>
-  import svelteLogo from './assets/svelte.svg'
-  import viteLogo from './assets/vite.svg'
-  import heroImg from './assets/hero.png'
-  import Counter from './lib/Counter.svelte'
+<script lang="ts">
+  import { Snackbar, LinearProgress } from 'm3-svelte';
+  import Viewport3D from './components/Viewport3D.svelte';
+  import ControlPanel from './components/ControlPanel.svelte';
+  import PieceList from './components/PieceList.svelte';
+  import { appState } from './lib/stores.svelte.js';
+  import type { ThreeEngine } from './lib/three/engine.js';
+
+  let engine = $state<ThreeEngine | null>(null);
+  let viewportRef = $state<{ openFileDialog: () => void } | null>(null);
 </script>
 
-<section id="center">
-  <div class="hero">
-    <img src={heroImg} class="base" width="170" height="179" alt="" />
-    <img src={svelteLogo} class="framework" alt="Svelte logo" />
-    <img src={viteLogo} class="vite" alt="Vite logo" />
-  </div>
-  <div>
-    <h1>Get started</h1>
-    <p>Edit <code>src/App.svelte</code> and save to test <code>HMR</code></p>
-  </div>
-  <Counter />
-</section>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot"></span>
+      <div>
+        <div class="title">3D Mesh Slicer</div>
+        <div class="subtitle">Corte y encastre para impresión 3D · STL</div>
+      </div>
+    </div>
+    <div class="topstatus">{appState.statusMessage}</div>
+  </header>
 
-<div class="ticks"></div>
+  {#if appState.busy}
+    <div class="busy"><LinearProgress percent={50} title="Cargando" /></div>
+  {/if}
 
-<section id="next-steps">
-  <div id="docs">
-    <svg class="icon" role="presentation" aria-hidden="true">
-      <use href="/icons.svg#documentation-icon"></use>
-    </svg>
-    <h2>Documentation</h2>
-    <p>Your questions, answered</p>
-    <ul>
-      <li>
-        <a href="https://vite.dev/" target="_blank" rel="noreferrer">
-          <img class="logo" src={viteLogo} alt="" />
-          Explore Vite
-        </a>
-      </li>
-      <li>
-        <a href="https://svelte.dev/" target="_blank" rel="noreferrer">
-          <img class="button-icon" src={svelteLogo} alt="" />
-          Learn more
-        </a>
-      </li>
-    </ul>
-  </div>
-  <div id="social">
-    <svg class="icon" role="presentation" aria-hidden="true">
-      <use href="/icons.svg#social-icon"></use>
-    </svg>
-    <h2>Connect with us</h2>
-    <p>Join the Vite community</p>
-    <ul>
-      <li>
-        <a href="https://github.com/vitejs/vite" target="_blank" rel="noreferrer">
-          <svg class="button-icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#github-icon"></use>
-          </svg>
-          GitHub
-        </a>
-      </li>
-      <li>
-        <a href="https://chat.vite.dev/" target="_blank" rel="noreferrer">
-          <svg class="button-icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#discord-icon"></use>
-          </svg>
-          Discord
-        </a>
-      </li>
-      <li>
-        <a href="https://x.com/vite_js" target="_blank" rel="noreferrer">
-          <svg class="button-icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#x-icon"></use>
-          </svg>
-          X.com
-        </a>
-      </li>
-      <li>
-        <a href="https://bsky.app/profile/vite.dev" target="_blank" rel="noreferrer">
-          <svg class="button-icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#bluesky-icon"></use>
-          </svg>
-          Bluesky
-        </a>
-      </li>
-    </ul>
-  </div>
-</section>
+  <main class="layout">
+    <div class="viewport-col">
+      <Viewport3D bind:engine bind:this={viewportRef} />
+    </div>
+    <aside class="side-col">
+      <ControlPanel {engine} {viewportRef} />
+      <PieceList {engine} />
+    </aside>
+  </main>
+</div>
 
-<div class="ticks"></div>
-<section id="spacer"></section>
+<Snackbar />
+
+<style>
+  .app {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    gap: 0.75rem;
+    padding: 0.75rem;
+    box-sizing: border-box;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    background: var(--m3c-surface-container);
+    border: 1px solid var(--m3c-outline-variant);
+    border-radius: var(--m3-shape-large);
+    padding: 0.6rem 1rem;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .dot {
+    width: 0.9rem;
+    height: 0.9rem;
+    border-radius: 50%;
+    background: var(--m3c-primary);
+  }
+  .title {
+    font-weight: 700;
+  }
+  .subtitle {
+    font-size: 0.8rem;
+    opacity: 0.7;
+  }
+  .topstatus {
+    font-size: 0.85rem;
+    opacity: 0.8;
+    text-align: right;
+  }
+  .busy {
+    max-width: 560px;
+  }
+  .layout {
+    flex: 1;
+    display: flex;
+    gap: 0.75rem;
+    min-height: 0;
+  }
+  .viewport-col {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    min-height: 420px;
+  }
+  .side-col {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    overflow-y: auto;
+    max-height: calc(100dvh - 120px);
+  }
+  @media (max-width: 900px) {
+    .layout {
+      flex-direction: column;
+    }
+    .side-col {
+      max-height: none;
+    }
+  }
+</style>

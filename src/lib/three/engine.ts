@@ -1,0 +1,248 @@
+// Motor Three.js: escena, cámara, luces, grid, OrbitControls,
+// TransformControls, carga STL y gestión de piezas.
+// Diseñado para extenderse en Fase 2 (BVH/selección) y Fase 3+ (Manifold).
+
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import type { TransformMode } from '../stores.svelte.js';
+
+export interface Piece {
+  id: string;
+  name: string;
+  mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  color: string;
+}
+
+export interface EngineEvents {
+  onPiecesChanged: () => void;
+  onStatus: (msg: string) => void;
+}
+
+const PALETTE = ['#6750a4', '#006a6a', '#984061', '#4c662b', '#904b3c', '#3f5285'];
+
+let pieceCounter = 0;
+
+export class ThreeEngine {
+  renderer: THREE.WebGLRenderer;
+  scene = new THREE.Scene();
+  camera: THREE.PerspectiveCamera;
+  orbit: OrbitControls;
+  transform: TransformControls;
+  pieces: Piece[] = [];
+  activePieceId: string | null = null;
+  events: EngineEvents;
+  private loader = new STLLoader();
+  private raycaster = new THREE.Raycaster();
+  private container: HTMLElement;
+
+  constructor(container: HTMLElement, events: EngineEvents) {
+    this.container = container;
+    this.events = events;
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(container.clientWidth, container.clientHeight);
+    container.appendChild(this.renderer.domElement);
+
+    this.scene.background = null;
+
+    this.camera = new THREE.PerspectiveCamera(
+      50,
+      container.clientWidth / Math.max(1, container.clientHeight),
+      0.1,
+      5000,
+    );
+    this.camera.position.set(90, 70, 110);
+
+    // Iluminación para inspección de superficies.
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x444455, 1.1);
+    this.scene.add(hemi);
+    const key = new THREE.DirectionalLight(0xffffff, 2.2);
+    key.position.set(80, 120, 60);
+    this.scene.add(key);
+    const fill = new THREE.DirectionalLight(0xcfd8ff, 0.7);
+    fill.position.set(-90, 40, -70);
+    this.scene.add(fill);
+
+    // Cuadrícula de referencia.
+    const grid = new THREE.GridHelper(200, 40, 0x8a7fc0, 0x3c3a4a);
+    grid.position.y = -0.01;
+    (grid.material as THREE.Material).transparent = true;
+    (grid.material as THREE.Material).opacity = 0.55;
+    this.scene.add(grid);
+
+    const axes = new THREE.AxesHelper(30);
+    this.scene.add(axes);
+
+    this.orbit = new OrbitControls(this.camera, this.renderer.domElement);
+    this.orbit.enableDamping = true;
+    this.orbit.dampingFactor = 0.08;
+
+    this.transform = new TransformControls(this.camera, this.renderer.domElement);
+    this.transform.setSize(0.9);
+    this.transform.addEventListener('dragging-changed', (e) => {
+      this.orbit.enabled = !(e as unknown as { value: boolean }).value;
+    });
+    this.scene.add(this.transform as unknown as THREE.Object3D);
+
+    // Raycaster compartido (Fase 2 lo reutiliza para pincel/región/lazo).
+    this.raycaster.params.Line = { threshold: 0.5 } as never;
+
+    window.addEventListener('resize', this.handleResize);
+    this.animate();
+  }
+
+  private handleResize = () => {
+    const w = this.container.clientWidth;
+    const h = this.container.clientHeight;
+    if (w === 0 || h === 0) return;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  };
+
+  private animate = () => {
+    requestAnimationFrame(this.animate);
+    this.orbit.update();
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  setTransformMode(mode: TransformMode) {
+    if (!mode) {
+      this.transform.detach();
+      return;
+    }
+    const active = this.getActiveMesh();
+    if (active) this.transform.attach(active);
+    this.transform.setMode(mode);
+  }
+
+  getActiveMesh(): THREE.Mesh | null {
+    const p = this.pieces.find((p) => p.id === this.activePieceId) ?? this.pieces[0];
+    return p?.mesh ?? null;
+  }
+
+  setActivePiece(id: string | null) {
+    this.activePieceId = id;
+  }
+
+  async loadSTLBuffer(buffer: ArrayBuffer, fileName: string): Promise<Piece> {
+    const geometry = this.loader.parse(buffer);
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+
+    pieceCounter += 1;
+    const color = PALETTE[(pieceCounter - 1) % PALETTE.length];
+    const material = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(color),
+      metalness: 0.08,
+      roughness: 0.55,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = fileName;
+
+    // Centrar modelo en origen para facilitar inspección y corte.
+    const center = new THREE.Vector3();
+    geometry.boundingBox?.getCenter(center);
+    geometry.translate(-center.x, -center.y, -center.z);
+
+    const piece: Piece = { id: `pieza-${pieceCounter}`, name: fileName, mesh, color };
+    this.scene.add(mesh);
+    this.pieces.push(piece);
+    this.activePieceId = piece.id;
+
+    // Re-enganchar gizmo a la pieza activa si hay modo de transformación.
+    const mode = this.transform.mode as TransformMode;
+    if (mode === 'translate' || mode === 'rotate' || mode === 'scale') {
+      this.transform.attach(mesh);
+    }
+
+    this.fitCameraToObject(mesh);
+    this.events.onPiecesChanged();
+    const tris = Math.round(geometry.attributes.position.count / 3);
+    this.events.onStatus(`${fileName}: ${tris.toLocaleString('es')} triángulos`);
+    return piece;
+  }
+
+  async loadSTLFile(file: File): Promise<Piece | null> {
+    if (!/\.stl$/i.test(file.name)) {
+      this.events.onStatus('Solo se admiten archivos .stl');
+      return null;
+    }
+    const buffer = await file.arrayBuffer();
+    return this.loadSTLBuffer(buffer, file.name);
+  }
+
+  fitCameraToObject(obj: THREE.Object3D) {
+    const box = new THREE.Box3().setFromObject(obj);
+    const size = box.getSize(new THREE.Vector3()).length();
+    const center = box.getCenter(new THREE.Vector3());
+    const dist = Math.max(size * 1.1, 40);
+    const dir = new THREE.Vector3(1, 0.75, 1.2).normalize();
+    this.camera.position.copy(center.clone().add(dir.multiplyScalar(dist)));
+    this.orbit.target.copy(center);
+    this.orbit.update();
+  }
+
+  centerPivot() {
+    const mesh = this.getActiveMesh();
+    if (!mesh) return;
+    const geo = mesh.geometry as THREE.BufferGeometry;
+    geo.computeBoundingBox();
+    const c = new THREE.Vector3();
+    geo.boundingBox?.getCenter(c);
+    geo.translate(-c.x, -c.y, -c.z);
+    this.events.onStatus('Pívot centrado');
+  }
+
+  setPieceVisible(id: string, visible: boolean) {
+    const p = this.pieces.find((p) => p.id === id);
+    if (p) p.mesh.visible = visible;
+  }
+
+  setPieceColor(id: string, color: string) {
+    const p = this.pieces.find((p) => p.id === id);
+    if (p) {
+      p.color = color;
+      (p.mesh.material as THREE.MeshStandardMaterial).color.set(color);
+    }
+  }
+
+  removePiece(id: string) {
+    const idx = this.pieces.findIndex((p) => p.id === id);
+    if (idx < 0) return;
+    const [p] = this.pieces.splice(idx, 1);
+    if (this.transform.object === p.mesh) this.transform.detach();
+    this.scene.remove(p.mesh);
+    p.mesh.geometry.dispose();
+    (p.mesh.material as THREE.Material).dispose();
+    if (this.activePieceId === id) this.activePieceId = this.pieces[0]?.id ?? null;
+    this.events.onPiecesChanged();
+  }
+
+  clear() {
+    for (const p of [...this.pieces]) this.removePiece(p.id);
+  }
+
+  /** NDC (-1..1) desde un evento de puntero sobre el canvas. */
+  ndcFromEvent(e: PointerEvent): THREE.Vector2 {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    return new THREE.Vector2(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      -((e.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+  }
+
+  dispose() {
+    window.removeEventListener('resize', this.handleResize);
+    this.transform.detach();
+    this.transform.dispose();
+    this.orbit.dispose();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+}
