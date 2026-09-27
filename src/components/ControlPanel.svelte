@@ -2,6 +2,8 @@
   import { Button, ConnectedButtons, Card, Slider, LinearProgress, snackbar } from 'm3-svelte';
   import { appState } from '../lib/stores.svelte.js';
   import { splitActiveByPlane, createTenonJoint } from '../lib/three/manifold.js';
+  import { exportPiece, exportAll } from '../lib/three/export.js';
+  import { history } from '../lib/history.svelte.js';
   import type { ThreeEngine } from '../lib/three/engine.js';
 
   let { engine, viewportRef }: { engine: ThreeEngine | null; viewportRef: { openFileDialog: () => void } | null } =
@@ -44,8 +46,37 @@
       op === 'clear' ? 'Selección limpiada' : `${op}: ${n.toLocaleString('es')} caras`;
   }
 
+  async function exportActive() {
+    if (!engine) return;
+    const id = engine.activePieceId ?? appState.activePieceId;
+    if (!id) return;
+    try {
+      const filename = exportPiece(engine, id);
+      appState.statusMessage = `Exportado ${filename}`;
+      snackbar(`Exportado ${filename}`, undefined, true);
+    } catch (err) {
+      snackbar(`Exportación fallida: ${err instanceof Error ? err.message : err}`, undefined, true);
+    }
+  }
+
+  async function exportEverything() {
+    if (!engine || appState.busy) return;
+    appState.busy = true;
+    appState.busyLabel = 'Exportando STL…';
+    try {
+      const names = await exportAll(engine);
+      appState.statusMessage = `Exportadas ${names.length} piezas`;
+      snackbar(`Exportadas ${names.length} piezas`, undefined, true);
+    } catch (err) {
+      snackbar(`Exportación fallida: ${err instanceof Error ? err.message : err}`, undefined, true);
+    } finally {
+      appState.busy = false;
+      appState.busyLabel = '';
+    }
+  }
   async function createJoint() {
     if (!engine || appState.busy) return;
+    history.checkpoint(engine);
     appState.busy = true;
     appState.busyLabel = 'Preparando encastre…';
     try {
@@ -68,6 +99,7 @@
   }
   async function cutByPlane() {
     if (!engine || appState.busy) return;
+    history.checkpoint(engine);
     appState.busy = true;
     appState.busyLabel = 'Preparando corte…';
     try {
@@ -153,6 +185,7 @@
         variant="text"
         disabled={appState.pieces.length === 0}
         onclick={() => {
+          if (engine) history.checkpoint(engine);
           engine?.clear();
         }}
       >
@@ -262,6 +295,24 @@
       <LinearProgress percent={50} title={appState.busyLabel || 'Procesando'} />
       <div class="busy-label">{appState.busyLabel}</div>
     {/if}
+
+    <div class="row label">Exportación STL</div>
+    <div class="row">
+      <Button
+        variant="outlined"
+        disabled={appState.pieces.length === 0 || appState.busy}
+        onclick={() => exportActive()}
+      >
+        Pieza activa
+      </Button>
+      <Button
+        variant="outlined"
+        disabled={appState.pieces.length === 0 || appState.busy}
+        onclick={() => void exportEverything()}
+      >
+        Exportar todo
+      </Button>
+    </div>
 
     <div class="status">{appState.statusMessage}</div>
   </div>

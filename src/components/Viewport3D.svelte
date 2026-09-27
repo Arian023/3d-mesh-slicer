@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { ThreeEngine } from '../lib/three/engine.js';
   import { appState } from '../lib/stores.svelte.js';
+  import { history } from '../lib/history.svelte.js';
 
   let { engine = $bindable<ThreeEngine | null>(null) }: { engine: ThreeEngine | null } = $props();
 
@@ -35,6 +36,7 @@
     if (!engine) return;
     const list = Array.from(files);
     if (list.length === 0) return;
+    history.checkpoint(engine);
     appState.isLoadingModel = true;
     try {
       for (const f of list) await engine.loadSTLFile(f);

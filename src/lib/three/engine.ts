@@ -9,6 +9,7 @@ import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { TransformMode } from '../stores.svelte.js';
 import { SelectionManager, patchBVH } from './selection.js';
+import { snapshotPiece, type SceneSnapshot } from '../history.svelte.js';
 
 export interface Piece {
   id: string;
@@ -279,6 +280,52 @@ export class ThreeEngine {
 
   clear() {
     for (const p of [...this.pieces]) this.removePiece(p.id);
+  }
+
+  /** Instantánea para Deshacer/Rehacer (Fase 5). */
+  takeSnapshot(): SceneSnapshot {
+    return this.pieces.map((p) => snapshotPiece(p.id, p.name, p.color, p.mesh));
+  }
+
+  restoreSnapshot(snap: SceneSnapshot) {
+    this.transform.detach();
+    for (const p of this.pieces) {
+      this.selection.forget(p.mesh);
+      this.scene.remove(p.mesh);
+      p.mesh.geometry.dispose();
+      (p.mesh.material as THREE.Material).dispose();
+    }
+    this.pieces = [];
+    for (const s of snap) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(s.positions), 3));
+      if (s.index) geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(s.index), 1));
+      geometry.computeVertexNormals();
+      geometry.computeBoundingBox();
+      geometry.computeBoundingSphere();
+      const material = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(s.color),
+        metalness: 0.08,
+        roughness: 0.55,
+        side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.name = s.name;
+      mesh.visible = s.visible;
+      mesh.position.fromArray(s.position);
+      mesh.quaternion.fromArray(s.quaternion);
+      mesh.scale.fromArray(s.scale);
+      // Mantener el contador de IDs por encima de los restaurados.
+      const n = parseInt(s.id.replace('pieza-', ''), 10);
+      if (!Number.isNaN(n) && n >= pieceCounter) pieceCounter = n;
+      this.scene.add(mesh);
+      this.pieces.push({ id: s.id, name: s.name, mesh, color: s.color });
+      this.selection.ensure(mesh);
+    }
+    if (!this.pieces.some((p) => p.id === this.activePieceId)) {
+      this.activePieceId = this.pieces[0]?.id ?? null;
+    }
+    this.events.onPiecesChanged();
   }
 
   /** NDC (-1..1) desde un evento de puntero sobre el canvas. */
