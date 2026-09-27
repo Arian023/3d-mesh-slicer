@@ -39,7 +39,7 @@
     history.checkpoint(engine);
     appState.isLoadingModel = true;
     try {
-      for (const f of list) await engine.loadSTLFile(f);
+      for (const f of list) await engine.loadModelFile(f);
       syncPieces();
     } finally {
       appState.isLoadingModel = false;
@@ -214,12 +214,12 @@
 >
   <canvas class="lasso-layer" bind:this={lassoCanvas}></canvas>
   {#if appState.isDraggingFile}
-    <div class="drop-hint">Suelta el .stl aquí</div>
+    <div class="drop-hint">Suelta el .stl o .3mf aquí</div>
   {/if}
   {#if appState.pieces.length === 0 && !appState.isDraggingFile}
     <div class="empty-hint">
       <p><strong>Sin modelo</strong></p>
-      <p>Arrastra un .stl o pulsa “Subir modelo”.</p>
+      <p>Arrastra un .stl o .3mf, o pulsa “Subir modelo”.</p>
     </div>
   {/if}
   {#if appState.selectionMode}
@@ -237,7 +237,7 @@
 <input
   bind:this={fileInput}
   type="file"
-  accept=".stl"
+  accept=".stl,.3mf"
   multiple
   hidden
   onchange={(e) => {

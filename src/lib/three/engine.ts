@@ -10,6 +10,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { TransformMode } from '../stores.svelte.js';
 import { SelectionManager, patchBVH } from './selection.js';
 import { snapshotPiece, type SceneSnapshot } from '../history.svelte.js';
+import { parse3MF } from './threemf.js';
 
 export interface Piece {
   id: string;
@@ -196,11 +197,56 @@ export class ThreeEngine {
 
   async loadSTLFile(file: File): Promise<Piece | null> {
     if (!/\.stl$/i.test(file.name)) {
-      this.events.onStatus('Solo se admiten archivos .stl');
+      this.events.onStatus('Solo se admiten archivos .stl y .3mf');
       return null;
     }
     const buffer = await file.arrayBuffer();
     return this.loadSTLBuffer(buffer, file.name);
+  }
+
+  /** Despacha por extensión: .stl → una pieza; .3mf → una pieza por objeto. */
+  async loadModelFile(file: File): Promise<Piece[]> {
+    if (/\.stl$/i.test(file.name)) {
+      const p = await this.loadSTLBuffer(await file.arrayBuffer(), file.name);
+      return [p];
+    }
+    if (/\.3mf$/i.test(file.name)) {
+      return this.load3MFBuffer(await file.arrayBuffer(), file.name);
+    }
+    this.events.onStatus('Solo se admiten archivos .stl y .3mf');
+    return [];
+  }
+
+  /** Carga un 3MF: cada objeto del plato se convierte en una pieza centrada. */
+  async load3MFBuffer(buffer: ArrayBuffer, fileName: string): Promise<Piece[]> {
+    const base = fileName.replace(/\.3mf$/i, '');
+    let meshes;
+    try {
+      meshes = parse3MF(buffer, base);
+    } catch (err) {
+      this.events.onStatus(`3MF inválido: ${err instanceof Error ? err.message : err}`);
+      return [];
+    }
+    const created: Piece[] = [];
+    for (const m of meshes) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(m.positions, 3));
+      geometry.setIndex(new THREE.BufferAttribute(m.index, 1));
+      // Soldadura posicional como en STL (vértices duplicados entre caras).
+      const welded = mergeVertices(geometry, 1e-4);
+      geometry.dispose();
+      pieceCounter += 1;
+      const color = PALETTE[(pieceCounter - 1) % PALETTE.length];
+      created.push(await this.addGeometry(welded, m.name, color, { center: true }));
+    }
+    const totalTris = created.reduce(
+      (n, p) => n + Math.round(p.mesh.geometry.attributes.position.count / 3),
+      0,
+    );
+    this.events.onStatus(
+      `${fileName}: ${created.length} pieza(s), ${totalTris.toLocaleString('es')} triángulos`,
+    );
+    return created;
   }
 
   /** Añade una geometría ya procesada (p. ej. salida de Manifold) como pieza. */
@@ -208,9 +254,14 @@ export class ThreeEngine {
     geometry: THREE.BufferGeometry,
     name: string,
     color: string,
-    fitCamera = false,
+    opts: { fitCamera?: boolean; center?: boolean } = {},
   ): Promise<Piece> {
-    geometry.computeVertexNormals();
+    if (opts.center) {
+      geometry.computeBoundingBox();
+      const c = new THREE.Vector3();
+      geometry.boundingBox?.getCenter(c);
+      geometry.translate(-c.x, -c.y, -c.z);
+    }    geometry.computeVertexNormals();
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
     pieceCounter += 1;
@@ -227,7 +278,7 @@ export class ThreeEngine {
     this.pieces.push(piece);
     this.activePieceId = piece.id;
     this.selection.ensure(mesh);
-    if (fitCamera) this.fitCameraToObject(mesh);
+    if (opts.fitCamera) this.fitCameraToObject(mesh);
     this.events.onPiecesChanged();
     return piece;
   }

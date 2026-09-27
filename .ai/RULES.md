@@ -14,6 +14,7 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   estanca: capturar con try/catch, no basta con comprobar `status()` después.
 
 ## Three.js: soldadura de vértices (crítico)
+
 - `mergeVertices` solo fusiona vértices si **todos los atributos coinciden**.
   Como cada cara trae su propia normal/uv, un soup STL **nunca suelda** tal cual.
 - Procedimiento obligatorio antes de fusionar:
@@ -69,6 +70,21 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   `@function --m3-density(--size) { result: var(--size); }`. Sin esto el plugin
   avisa `Unknown function` y deja `height: --m3-density(...)` inválido en el CSS
   (los botones pierden su altura).
+
+## Formatos: 3MF además de STL (`threemf.ts`)
+
+- El `ThreeMFLoader` de three **no resuelve la extensión production** (`p:path`
+  a `3D/Objects/*.model`), que es lo que exportan Bambu/Creality/Prusa: con esos
+  archivos falla. Se usa parser propio sin dependencias nuevas (fflate ya viene
+  con three).
+- El parser sigue componentes e items aplicando transforms acumulados
+  (convención 3MF row-vector → `Matrix4.set(t0,t3,t6,t9, …)`, igual que three),
+  respeta `unit` (a mm) e ignora `printable="0"`. Una pieza por objeto del plato.
+- Cada pieza 3MF se **centra en el origen** (como los STL); se pierde la
+  disposición relativa del plato. Materiales/colores del 3MF: ignorados (MVP).
+- Para testear el parseo XML en Node se inyectó `DOMParser` de `@xmldom/xmldom`
+  como devDependency **temporal** (añadir → test → `pnpm remove`); el parser solo
+  usa `getElementsByTagName`/`childNodes`/`getAttribute` para ser compatible.
 
 ## Flujo de trabajo del repo
 

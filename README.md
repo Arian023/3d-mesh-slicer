@@ -17,7 +17,10 @@ pnpm install
 pnpm dev
 ```
 
-1. **Cargar:** arrastra un `.stl` al visor o pulsa *Subir modelo*.
+1. **Cargar:** arrastra un `.stl` o `.3mf` al visor o pulsa *Subir modelo*.
+   Los `.3mf` de laminadores (Bambu/Creality/Prusa) se descomponen en una pieza
+   por objeto del plato; cada pieza se centra en el origen (se descarta la
+   disposición del plato) y los materiales/colores del 3MF se ignoran en el MVP.
 2. **Transformar:** Mover / Rotar / Escala con el gizmo; *Centrar pívot* recentra la geometría.
 3. **Seleccionar:** elige Pincel (Shift+rueda ajusta el tamaño, Alt borra), Región (±° por normales) o Lazo (arrastra un polígono). Utilidades: Crear (dilatar), Suavizar, Rellenar, Invertir.
 4. **Corte por plano:** eje X/Y/Z + offset respecto al centro → dos piezas estancas.
