@@ -11,6 +11,9 @@ importers:
       '@ktibow/iconset-material-symbols':
         specifier: ^0.0.1764827375
         version: 0.0.1764827375
+      driver.js:
+        specifier: ^1.8.0
+        version: 1.8.0
       m3-svelte:
         specifier: ^7.2.1
         version: 7.2.1(svelte@5.57.1)(vite-plugin-functions-mixins@0.4.1(vite@8.3.1(@types/node@24.19.0)))
@@ -445,6 +448,9 @@ packages:
 
   devalue@5.9.4:
     resolution: {integrity: sha512-sPAT4pztbu6586/hrhOnMKS17IJrvg12mXiSPSS3W5qDeN2RGgvZ0diZCm31dBbnevfVmujNO3IM2wrS4Y2Rhg==}
+
+  driver.js@1.8.0:
+    resolution: {integrity: sha512-+8/IO7h1v14IzWh2GP60N7T3PFZweXwdn5e5POuxRSBoCYUojsBxzqawPeXh3YZIibRy7EehYNEyxe7slwwtdg==}
 
   esbuild-wasm@0.27.7:
     resolution: {integrity: sha512-1k03e2/tGz+sLz3/xzoZmUsIqtaGIvJa8k4UqUeqCUry83nHmlxQYZUUES0WBFUYilSQUf7nDUGAciIIklljSg==}
@@ -1066,6 +1072,8 @@ snapshots:
   detect-libc@2.1.2: {}
 
   devalue@5.9.4: {}
+
+  driver.js@1.8.0: {}
 
   esbuild-wasm@0.27.7: {}
 

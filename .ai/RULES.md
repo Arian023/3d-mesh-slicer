@@ -206,6 +206,29 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
 - `puppeteer-mcp` está **deprecado** en npm (*Package no longer supported*) y
   `@puppeteer/mcp` devuelve 404: no usarlos.
 
+## Tutorialización (tour guiado con driver.js)
+
+- Librería elegida: **`driver.js@1.8`** (cero dependencias, ~156 KB sin empaquetar,
+  MIT). Descartados: `shepherd.js` (arrastra `@floating-ui/dom` + `deepmerge-ts`,
+  más pesado) e `intro.js` (licencia AGPL/comercial dual, evitar).
+- API verificada en `dist/driver.js.{mjs,d.ts}` (NO fiarse de memoria):
+  `progressText` usa `{{current}}`/`{{total}}`; **no existe `closeBtnText`**
+  (el cierre nativo es solo "×"); por defecto `overlayClickBehavior: 'close'` y
+  `allowClose: true` (Escape/clic fuera también cierran).
+- El botón **«Omitir»** exigido se inyecta a mano en `onPopoverRender`
+  (`src/lib/tour.ts:injectSkipButton`, clase `.mesh-tour-skip` en el footer,
+  llama a `driver.destroy()`); `onDestroyed` persiste
+  `localStorage['mesh-slicer:tour-seen-v1'] = '1'`.
+- Los pasos anclan a `[data-tour="upload|viewport|transform|selection|cut|pieces|export"]`.
+  El anclaje necesita **caja propia**: `display: contents` deja al elemento sin
+  rectángulo y driver.js no lo puede resaltar (usar flex inline en wrappers).
+- Autoarranque una sola vez (700 ms tras montar, perfil fresco verificado por
+  CDP); reapertura con botón (?) de la topbar (icono `info`, existe en el
+  iconset) o tecla `H`. `pnpm check` 0 errores + `pnpm build` OK + smoke CDP
+  (auto → Siguiente → Omitir → flag=1 → reapertura) en `/tmp/opencode/tour-verify.mjs`.
+- OJO con `pkill -f '<patrón>'`: si el patrón aparece en la propia línea del
+  shell, el shell se mata a sí mismo (SIGTERM). Para puertos usar `fuser -k PUERTO/tcp`.
+
 ## Flujo de trabajo del repo
 
 - Commits **conventional por fase**: `feat(faseN): …`, `fix: …`, `chore: …`, `docs: …`.

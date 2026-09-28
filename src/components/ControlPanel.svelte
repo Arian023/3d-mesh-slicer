@@ -117,6 +117,7 @@
     <!-- Botones toggle explícitos (sin el patrón label+checkbox de m3: el clic
       en un <label> dispara el onclick dos veces —el del label y el reenviado
       al checkbox— y el modo se activa y desactiva en el mismo clic). -->
+    <div data-tour="transform">
     <ConnectedButtons>
       <Button
         variant={appState.transformMode === 'translate' ? 'filled' : 'tonal'}
@@ -150,6 +151,7 @@
         <Icon icon={iconScale} />
       </Button>
     </ConnectedButtons>
+    </div>
 
     <div class="row">
       <Button
@@ -165,6 +167,7 @@
     </div>
 
     <div class="row label">Selección ({appState.selectedCount.toLocaleString('es')} caras)</div>
+    <div data-tour="selection">
     <ConnectedButtons>
       <Button
         variant={appState.selectionMode === 'brush' ? 'filled' : 'outlined'}
@@ -197,6 +200,7 @@
         <Icon icon={iconLasso} />
       </Button>
     </ConnectedButtons>
+    </div>
 
     <div class="row">
       <Button
@@ -294,6 +298,7 @@
       <Slider bind:value={appState.regionAngle} min={5} max={90} step={1} format={(n) => `${n.toFixed(0)}°`} />
     </div>
 
+    <div data-tour="cut">
     <div class="row label">Corte por plano</div>
     <ConnectedButtons>
       <Button variant="outlined" square label>
@@ -387,6 +392,7 @@
       >
         Crear encastre
       </Button>
+    </div>
     </div>
     {#if appState.busy}
       <LinearProgress percent={50} title={appState.busyLabel || 'Procesando'} />

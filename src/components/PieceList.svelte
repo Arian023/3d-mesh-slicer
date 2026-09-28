@@ -73,7 +73,7 @@
 </script>
 
 <Card variant="outlined">
-  <div class="list">
+  <div class="list" data-tour="pieces">
     <div class="head">Piezas ({appState.pieces.length})</div>
     {#if appState.pieces.length === 0}
       <div class="empty">Carga un modelo para verlo aquí.</div>

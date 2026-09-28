@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@ktibow/iconset-material-symbols": "^0.0.1764827375",
+    "driver.js": "^1.8.0",
     "m3-svelte": "^7.2.1",
     "manifold-3d": "^3.5.4",
     "three": "^0.186.1",

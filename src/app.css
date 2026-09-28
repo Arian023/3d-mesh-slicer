@@ -113,3 +113,63 @@ body {
   scrollbar-width: thin;
   scrollbar-color: var(--m3c-outline-variant) transparent;
 }
+
+/* Tour de bienvenida (driver.js): tematizado Material 3. El z-index del
+   overlay/popover ya es alto por defecto; aquí solo colores y forma. */
+.driver-popover.mesh-tour {
+  font-family: var(--m3-font);
+  background-color: var(--m3c-surface-container-high);
+  color: var(--m3c-on-surface);
+  border: 1px solid var(--m3c-outline-variant);
+  border-radius: var(--m3-shape-large);
+  max-width: 340px;
+}
+.driver-popover.mesh-tour .driver-popover-title {
+  font-size: 1rem;
+}
+.driver-popover.mesh-tour .driver-popover-description {
+  font-size: 0.85rem;
+  color: var(--m3c-on-surface-variant);
+}
+.driver-popover.mesh-tour .driver-popover-progress-text {
+  color: var(--m3c-on-surface-variant);
+}
+.driver-popover.mesh-tour .driver-popover-footer-btn {
+  background-color: var(--m3c-primary);
+  border-color: var(--m3c-primary);
+  color: var(--m3c-on-primary);
+  border-radius: var(--m3-shape-full);
+  padding: 0.35rem 0.9rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.driver-popover.mesh-tour .driver-popover-footer-btn:hover {
+  filter: brightness(0.94);
+  background-color: var(--m3c-primary);
+}
+.driver-popover.mesh-tour .driver-popover-close-btn {
+  color: var(--m3c-on-surface-variant);
+}
+.driver-popover.mesh-tour .driver-popover-close-btn:hover {
+  color: var(--m3c-on-surface);
+}
+/* Botón «Omitir»: textual, a la izquierda del footer (el cierre nativo de
+   driver.js es solo "×", sin texto configurable). */
+.driver-popover.mesh-tour .mesh-tour-skip {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  color: var(--m3c-primary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.35rem 0.6rem;
+  border-radius: var(--m3-shape-full);
+}
+.driver-popover.mesh-tour .mesh-tour-skip:hover,
+.driver-popover.mesh-tour .mesh-tour-skip:focus-visible {
+  background: var(--m3c-secondary-container);
+}
+.driver-popover.mesh-tour .mesh-tour-skip:focus-visible {
+  outline: 2px solid var(--m3c-primary);
+  outline-offset: 1px;
+}

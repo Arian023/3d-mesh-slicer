@@ -8,6 +8,7 @@
   import iconCenter from '@ktibow/iconset-material-symbols/filter-center-focus';
   import iconExportActive from '@ktibow/iconset-material-symbols/download';
   import iconExportAll from '@ktibow/iconset-material-symbols/output';
+  import iconInfo from '@ktibow/iconset-material-symbols/info';
   import Viewport3D from './components/Viewport3D.svelte';
   import ControlPanel from './components/ControlPanel.svelte';
   import PieceList from './components/PieceList.svelte';
@@ -15,6 +16,7 @@
   import { history } from './lib/history.svelte.js';
   import { setTransformMode, setSelectionMode, clearModes } from './lib/modes.js';
   import { exportPiece, exportAll } from './lib/three/export.js';
+  import { hasSeenTour, startTour, isTourActive } from './lib/tour.js';
   import type { ThreeEngine } from './lib/three/engine.js';
 
   let engine = $state<ThreeEngine | null>(null);
@@ -177,13 +179,25 @@
         case 'c':
           centerPivot();
           break;
+        case 'h':
+        case '?':
+          if (!isTourActive()) startTour();
+          break;
         case 'escape':
           clearModes(engine);
           break;
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // Tour de bienvenida: solo en la primera visita (persistido en
+    // localStorage). Se reabre con el botón (?) o con H.
+    const tourTimer = window.setTimeout(() => {
+      if (!hasSeenTour() && !isTourActive()) startTour();
+    }, 700);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.clearTimeout(tourTimer);
+    };
   });
 
   // Persistir el ancho y reajustar el renderer (el motor solo escucha
@@ -207,7 +221,7 @@
         <div class="subtitle">Corte y encastre para impresión 3D · STL · 3MF · OBJ</div>
       </div>
     </div>
-    <div class="top-actions left">
+    <div class="top-actions left" data-tour="upload">
       <Button
         variant="filled"
         iconType="full"
@@ -247,6 +261,7 @@
         <Icon icon={iconRedo} />
       </Button>
       <span class="divider" role="separator"></span>
+      <span class="tour-anchor" data-tour="export">
       <Button
         variant="text"
         iconType="full"
@@ -266,6 +281,17 @@
         onclick={() => void exportEverything()}
       >
         <Icon icon={iconExportAll} />
+      </Button>
+      </span>
+      <span class="divider" role="separator"></span>
+      <Button
+        variant="text"
+        iconType="full"
+        title="Ayuda: mostrar el tour (H)"
+        aria-label="Mostrar ayuda"
+        onclick={() => startTour()}
+      >
+        <Icon icon={iconInfo} />
       </Button>
     </div>
   </header>
@@ -352,6 +378,13 @@
     margin-left: auto;
     flex-shrink: 0;
     align-items: center;
+  }
+  /* El anclaje del tour necesita caja propia (driver.js mide su rectángulo):
+     `display: contents` lo dejaría sin geometría y sin resaltado. */
+  .tour-anchor {
+    display: flex;
+    align-items: center;
+    gap: 0.1rem;
   }
   .top-actions.left {
     margin-left: 0;

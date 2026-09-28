@@ -208,6 +208,7 @@
 
 <div
   class="viewport-wrap"
+  data-tour="viewport"
   bind:this={container}
   class:dragging={appState.isDraggingFile}
   class:painting={appState.selectionMode !== null}
