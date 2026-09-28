@@ -138,8 +138,14 @@ export function buildPinSoup(
       areaTotal += area * 3;
     }
   }
-  if (avgN.lengthSq() < 1e-20)
-    throw new Error("La selección no define una superficie válida.");
+  if (avgN.lengthSq() < 1e-20) {
+    // Sale aquí cuando la selección cubre una superficie cerrada (una esfera
+    // entera) o es tan irregular que las normales se cancelan: no hay una
+    // dirección de extrusión definida.
+    throw new Error(
+      "La selección no define una dirección de corte (cubre toda la superficie o es demasiado irregular). Pinta una zona más pequeña.",
+    );
+  }
   avgN.normalize();
   centroid.divideScalar(Math.max(areaTotal, 1e-12));
 
