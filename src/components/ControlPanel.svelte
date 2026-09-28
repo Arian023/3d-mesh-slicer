@@ -13,6 +13,7 @@
   import iconInvert from '@ktibow/iconset-material-symbols/invert-colors';
   import iconDeselect from '@ktibow/iconset-material-symbols/deselect';
   import { appState, DEFAULTS } from '../lib/stores.svelte.js';
+  import { setTransformMode, setSelectionMode } from '../lib/modes.js';
   import { splitActiveByPlane, createTenonJoint } from '../lib/three/manifold.js';
   import { history } from '../lib/history.svelte.js';
   import type { ThreeEngine } from '../lib/three/engine.js';
@@ -35,20 +36,6 @@
   /** Evita el autoscroll del navegador al pulsar el botón central. */
   function killAutoscroll(e: MouseEvent) {
     if (e.button === 1) e.preventDefault();
-  }
-
-  function setMode(mode: 'translate' | 'rotate' | 'scale' | null) {
-    appState.transformMode = mode;
-    if (mode) appState.selectionMode = null;
-    engine?.setTransformMode(mode);
-  }
-
-  function setSelMode(mode: 'brush' | 'region' | 'lasso' | null) {
-    appState.selectionMode = appState.selectionMode === mode ? null : mode;
-    if (appState.selectionMode) {
-      appState.transformMode = null;
-      engine?.setTransformMode(null);
-    }
   }
 
   function activeMesh() {
@@ -127,38 +114,39 @@
 <Card variant="elevated">
   <div class="panel">
     <div class="row label">Transformar</div>
+    <!-- Botones toggle explícitos (sin el patrón label+checkbox de m3: el clic
+      en un <label> dispara el onclick dos veces —el del label y el reenviado
+      al checkbox— y el modo se activa y desactiva en el mismo clic). -->
     <ConnectedButtons>
       <Button
-        variant="tonal"
+        variant={appState.transformMode === 'translate' ? 'filled' : 'tonal'}
         square
-        label
-        title="Mover"
+        title="Mover (V · 1)"
         aria-label="Mover"
-        onclick={() => setMode(appState.transformMode === 'translate' ? null : 'translate')}
+        aria-pressed={appState.transformMode === 'translate'}
+        onclick={() =>
+          setTransformMode(engine, appState.transformMode === 'translate' ? null : 'translate')}
       >
-        <input type="checkbox" checked={appState.transformMode === 'translate'} readonly tabindex="-1" />
         <Icon icon={iconMove} />
       </Button>
       <Button
-        variant="tonal"
+        variant={appState.transformMode === 'rotate' ? 'filled' : 'tonal'}
         square
-        label
-        title="Rotar"
+        title="Rotar (R · 2)"
         aria-label="Rotar"
-        onclick={() => setMode(appState.transformMode === 'rotate' ? null : 'rotate')}
+        aria-pressed={appState.transformMode === 'rotate'}
+        onclick={() => setTransformMode(engine, appState.transformMode === 'rotate' ? null : 'rotate')}
       >
-        <input type="checkbox" checked={appState.transformMode === 'rotate'} readonly tabindex="-1" />
         <Icon icon={iconRotate} />
       </Button>
       <Button
-        variant="tonal"
+        variant={appState.transformMode === 'scale' ? 'filled' : 'tonal'}
         square
-        label
-        title="Escala"
+        title="Escala (S · 3)"
         aria-label="Escala"
-        onclick={() => setMode(appState.transformMode === 'scale' ? null : 'scale')}
+        aria-pressed={appState.transformMode === 'scale'}
+        onclick={() => setTransformMode(engine, appState.transformMode === 'scale' ? null : 'scale')}
       >
-        <input type="checkbox" checked={appState.transformMode === 'scale'} readonly tabindex="-1" />
         <Icon icon={iconScale} />
       </Button>
     </ConnectedButtons>
@@ -178,26 +166,34 @@
 
     <div class="row label">Selección ({appState.selectedCount.toLocaleString('es')} caras)</div>
     <ConnectedButtons>
-      <Button variant="outlined" square label title="Pincel" aria-label="Pincel" onclick={() => setSelMode('brush')}>
-        <input
-          type="checkbox"
-          checked={appState.selectionMode === 'brush'}
-          readonly
-          tabindex="-1"
-        />
+      <Button
+        variant={appState.selectionMode === 'brush' ? 'filled' : 'outlined'}
+        square
+        title="Pincel (B · 4)"
+        aria-label="Pincel"
+        aria-pressed={appState.selectionMode === 'brush'}
+        onclick={() => setSelectionMode(engine, appState.selectionMode === 'brush' ? null : 'brush')}
+      >
         <Icon icon={iconBrush} />
       </Button>
-      <Button variant="outlined" square label title="Región" aria-label="Región" onclick={() => setSelMode('region')}>
-        <input
-          type="checkbox"
-          checked={appState.selectionMode === 'region'}
-          readonly
-          tabindex="-1"
-        />
+      <Button
+        variant={appState.selectionMode === 'region' ? 'filled' : 'outlined'}
+        square
+        title="Región (W · 5)"
+        aria-label="Región"
+        aria-pressed={appState.selectionMode === 'region'}
+        onclick={() => setSelectionMode(engine, appState.selectionMode === 'region' ? null : 'region')}
+      >
         <Icon icon={iconRegion} />
       </Button>
-      <Button variant="outlined" square label title="Lazo" aria-label="Lazo" onclick={() => setSelMode('lasso')}>
-        <input type="checkbox" checked={appState.selectionMode === 'lasso'} readonly tabindex="-1" />
+      <Button
+        variant={appState.selectionMode === 'lasso' ? 'filled' : 'outlined'}
+        square
+        title="Lazo (L · 6)"
+        aria-label="Lazo"
+        aria-pressed={appState.selectionMode === 'lasso'}
+        onclick={() => setSelectionMode(engine, appState.selectionMode === 'lasso' ? null : 'lasso')}
+      >
         <Icon icon={iconLasso} />
       </Button>
     </ConnectedButtons>

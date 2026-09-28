@@ -111,7 +111,28 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   (material-symbols) o packs similares solo si el icono M3 no existe.
 - Los botones solo-icono llevan siempre `title` + `aria-label` en español.
 
-## UI: lista de piezas y topbar
+## UI: toggles y atajos (verificado en Chromium headless por CDP)
+
+- PROHIBIDO el patrón `Button label + input checkbox + onclick` para toggles:
+  un clic físico dispara el handler **2 veces** (clic del label + sintético
+  reenviado al checkbox que burbujea al label) y el toggle se activa+desactiva
+  en el mismo clic (`clicks:2`, modo siempre nulo). Evidencia CDP con
+  `Input.dispatchMouseEvent` trusted. Patrón correcto: `<button>` real con
+  `aria-pressed` + cambio de `variant` (filled/tonal, filled/outlined) según
+  estado (`src/lib/modes.ts`: `setTransformMode/setSelectionMode/clearModes`,
+  usados por botones y atajos).
+- Los radios X/Y/Z sí usan `label+input` pero SIN onclick (nativo + `onchange`):
+  esos funcionan, no tocar.
+- Atajos globales en `App.svelte` (`onKey`): V/R/S + 1/2/3 (mover/rotar/escala),
+  B/W/L + 4/5/6 (pincel/región[w varita]/lazo), F (encuadrar), C (pívot),
+  Escape (salir de modos), Ctrl/Cmd+O/S/E (importar/exportar todo/exportar
+  activa). Ignorar si el foco está en input/textarea/select/contentEditable;
+  ignorar combos con Alt. Todo botón con atajo lo indica en `title`.
+- Tests CDP headless: Brave está en `/usr/bin/brave-browser`; servir la app y
+  usar `--remote-debugging-port` + WebSocket nativo de Node
+  (ver `/tmp/opencode/cdp-verify.mjs`). Fijar viewport con
+  `Emulation.setDeviceMetricsOverride` en la MISMA sesión (si no, las coords
+  caen fuera del pliegue y los clics fallan como artefacto del test).
 
 - NO usar `ListItem` de m3-svelte para filas con texto largo + acciones: fija la
   altura por nº de líneas (`lines-N`) y el texto que envuelve se pinta sobre la

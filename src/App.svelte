@@ -13,6 +13,7 @@
   import PieceList from './components/PieceList.svelte';
   import { appState } from './lib/stores.svelte.js';
   import { history } from './lib/history.svelte.js';
+  import { setTransformMode, setSelectionMode, clearModes } from './lib/modes.js';
   import { exportPiece, exportAll } from './lib/three/export.js';
   import type { ThreeEngine } from './lib/three/engine.js';
 
@@ -115,15 +116,70 @@
     } catch {
       /* almacenamiento no disponible: se usa el ancho por defecto */
     }
+    // Atajos: modos (letras estilo Blender/Photoshop + números), vista y
+    // Ctrl/Cmd+O/S/E (importar / exportar todo / exportar activa). Los botones
+    // muestran su atajo en el tooltip.
     const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      const typing =
+        !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+      if (typing) return;
       const mod = e.ctrlKey || e.metaKey;
-      if (!mod) return;
-      if (e.key.toLowerCase() === 'z' && !e.shiftKey) {
-        e.preventDefault();
-        undo();
-      } else if ((e.key.toLowerCase() === 'y') || (e.key.toLowerCase() === 'z' && e.shiftKey)) {
-        e.preventDefault();
-        redo();
+      if (mod) {
+        const k = e.key.toLowerCase();
+        if (k === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          undo();
+        } else if (k === 'y' || (k === 'z' && e.shiftKey)) {
+          e.preventDefault();
+          redo();
+        } else if (k === 'o') {
+          e.preventDefault();
+          viewportRef?.openFileDialog();
+        } else if (k === 's') {
+          e.preventDefault();
+          void exportEverything();
+        } else if (k === 'e') {
+          e.preventDefault();
+          exportActive();
+        }
+        return;
+      }
+      if (e.altKey) return;
+      switch (e.key.toLowerCase()) {
+        case 'v':
+        case '1':
+          setTransformMode(engine, appState.transformMode === 'translate' ? null : 'translate');
+          break;
+        case 'r':
+        case '2':
+          setTransformMode(engine, appState.transformMode === 'rotate' ? null : 'rotate');
+          break;
+        case 's':
+        case '3':
+          setTransformMode(engine, appState.transformMode === 'scale' ? null : 'scale');
+          break;
+        case 'b':
+        case '4':
+          setSelectionMode(engine, appState.selectionMode === 'brush' ? null : 'brush');
+          break;
+        case 'w':
+        case '5':
+          setSelectionMode(engine, appState.selectionMode === 'region' ? null : 'region');
+          break;
+        case 'l':
+        case '6':
+          setSelectionMode(engine, appState.selectionMode === 'lasso' ? null : 'lasso');
+          break;
+        case 'f':
+          frameActive();
+          break;
+        case 'c':
+          centerPivot();
+          break;
+        case 'escape':
+          clearModes(engine);
+          break;
       }
     };
     window.addEventListener('keydown', onKey);
@@ -155,7 +211,7 @@
       <Button
         variant="filled"
         iconType="full"
-        title="Subir modelo (.stl, .3mf, .obj)"
+        title="Subir modelo (Ctrl+O)"
         aria-label="Subir modelo"
         onclick={() => viewportRef?.openFileDialog()}
       >
@@ -164,7 +220,7 @@
       <Button
         variant="text"
         iconType="full"
-        title="Encuadrar pieza activa"
+        title="Encuadrar pieza activa (F)"
         aria-label="Encuadrar pieza activa"
         disabled={appState.pieces.length === 0}
         onclick={frameActive}
@@ -174,7 +230,7 @@
       <Button
         variant="text"
         iconType="full"
-        title="Centrar pívot"
+        title="Centrar pívot (C)"
         aria-label="Centrar pívot"
         disabled={appState.pieces.length === 0}
         onclick={centerPivot}
@@ -184,17 +240,17 @@
     </div>
     <div class="topstatus">{appState.statusMessage}</div>
     <div class="top-actions">
-      <Button variant="text" iconType="full" title="Deshacer" aria-label="Deshacer" disabled={!history.canUndo} onclick={undo}>
+      <Button variant="text" iconType="full" title="Deshacer (Ctrl+Z)" aria-label="Deshacer" disabled={!history.canUndo} onclick={undo}>
         <Icon icon={iconUndo} />
       </Button>
-      <Button variant="text" iconType="full" title="Rehacer" aria-label="Rehacer" disabled={!history.canRedo} onclick={redo}>
+      <Button variant="text" iconType="full" title="Rehacer (Ctrl+Y)" aria-label="Rehacer" disabled={!history.canRedo} onclick={redo}>
         <Icon icon={iconRedo} />
       </Button>
       <span class="divider" role="separator"></span>
       <Button
         variant="text"
         iconType="full"
-        title="Exportar pieza activa (.stl)"
+        title="Exportar pieza activa (Ctrl+E)"
         aria-label="Exportar pieza activa"
         disabled={appState.pieces.length === 0 || appState.busy}
         onclick={() => exportActive()}
@@ -204,7 +260,7 @@
       <Button
         variant="text"
         iconType="full"
-        title="Exportar todas las piezas (.stl)"
+        title="Exportar todas las piezas (Ctrl+S)"
         aria-label="Exportar todas las piezas"
         disabled={appState.pieces.length === 0 || appState.busy}
         onclick={() => void exportEverything()}
