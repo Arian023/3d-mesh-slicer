@@ -122,15 +122,13 @@
       const res = await splitThrough(engine, appState.clearance, (label) => {
         appState.busyLabel = label;
       });
-      const lista = res.pieces
-        .map((p) => `${p.name} (${p.tris.toLocaleString("es")} tris)`)
+      const lista = res.names
+        .map((n, i) => `${n} (${res.tris[i]?.toLocaleString("es") ?? 0} tris)`)
         .join(" + ");
-      // Se informa del material perdido: es el coste real de la holgura.
-      const perdido = res.lostVolume;
       appState.statusMessage =
-        `Corte en ${res.pieces.length}: ${lista}. ` +
-        `Holgura ${res.clearance.toFixed(2)} mm · material perdido ${perdido.toFixed(1)} mm³.`;
-      snackbar(`Pieza partida en ${res.pieces.length}`, undefined, true);
+        `Pieza partida en ${res.names.length}: ${lista}. ` +
+        `Holgura ${res.kerf.toFixed(2)} mm · material perdido ${res.lostVolume.toFixed(1)} mm³.`;
+      snackbar(`Pieza partida en ${res.names.length}`, undefined, true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       appState.statusMessage = `Corte fallido: ${msg}`;
@@ -156,8 +154,8 @@
         (label) => (appState.busyLabel = label),
       );
       appState.statusMessage =
-        `Extraído: ${res.cutName} (${res.trisCut.toLocaleString("es")} tris, ` +
-        `${res.volumeCut.toFixed(1)} mm³); queda ${res.bodyName} ` +
+        `Extraído: ${res.plugName} (${res.trisPlug.toLocaleString("es")} tris, ` +
+        `${res.volumePlug.toFixed(1)} mm³); queda ${res.bodyName} ` +
         `(${res.trisBody.toLocaleString("es")} tris). Área ${res.area.toFixed(1)} mm².`;
       snackbar("Pieza extraída: ya puedes moverla", undefined, true);
     } catch (err) {

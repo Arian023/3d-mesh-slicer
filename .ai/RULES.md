@@ -340,6 +340,45 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   `e.shiftKey`). El preview de hover se apaga con `e.buttons !== 0` para que no
   salte en cada fotograma mientras la cámara se mueve.
 
+## Rendimiento: por qué el CSG va en un Worker (no es opcional)
+
+Medido con `scripts/bench-csg.mjs` sobre un escaneo real (llave inglesa,
+`Spanner-stl.stl`: 300 000 triángulos, 15 MB), **en el hilo principal**:
+
+| operación                | tiempo   |
+| ------------------------ | -------- |
+| convertir a Manifold     | 1256 ms  |
+| corte por plano          |  412 ms  |
+| **extraer tapón**        | **3902 ms** |
+| partir en dos            | 1271 ms  |
+
+Un bloque de 3,9 s congela la UI y no hay preview ni cancelación posible.
+**El Worker no es una optimización: es lo que hace la app usable con modelos
+reales.** Verificado en navegador con el mismo fichero: el corte tardó 3119 ms
+pero el hilo principal mantuvo fotogramas de 4,2 ms de mediana y 44,1 ms de
+peor caso, con 0 errores de consola.
+
+- `csg.worker.ts` = geometría (importa three + wasm, sin DOM).
+- `csg-client.ts` = promesas, progreso y **fallback al hilo principal**. El
+  fallback importa: el WASM en worker no se comporta igual en todos los
+  navegadores, y una app lenta es mejor que una rota. Si el worker peta, se
+  rechazan **todas** las promesas pendientes o la UI se queda en «Cortando…».
+- La **petición va como copia**, no transferida: son ~5 MB y `structuredClone`
+  los copia en ~5 ms frente a 3902 ms del booleano. Solo la **respuesta** se
+  transfiere.
+- `self.postMessage(msg, transfer)` en un worker no compila con la declaración
+  global de TypeScript (lo tipa como `Window`, que exige `targetOrigin`):
+  castear localmente en vez de meter la lib `WebWorker` en el tsconfig de la app.
+
+## Trampa: NO pasar un `THREE.Mesh` falso al core
+
+`bakedWorldGeometry` recibía un `mesh` y hacía `mesh.geometry.clone()
+.applyMatrix4(mesh.matrixWorld)`. En el worker no hay escena, así que se
+pasó `{ geometry: geo } as THREE.Mesh` y **`matrixWorld` era `undefined`**:
+`applyMatrix4` reventaba con «Cannot read properties of undefined (reading
+'elements')». Se cambió la firma a `(geometry, matrix)`. Si alguna vez se
+finge un objeto three, comprobar que tiene **todos** los campos que se usan.
+
 ## Manifold: primitivas y sólidos (trampas al generar modelos)
 
 - **`Manifold.cylinder` va a lo largo del eje Z, no del Y.** Para uno vertical:

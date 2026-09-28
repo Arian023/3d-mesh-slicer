@@ -25,3 +25,7 @@ dist-ssr
 
 # Artefactos de MCP de navegador
 .playwright-mcp/
+
+# STL de trabajo del usuario (no forman parte del repo)
+*.stl
+!samples/*.stl

@@ -15,9 +15,19 @@ import type { ManifoldToplevel } from "manifold-3d";
 export type Manifold = InstanceType<ManifoldToplevel["Manifold"]>;
 export type ManifoldModule = ManifoldToplevel;
 
-/** Geometría con la transformación de mundo aplicada (operar en coords. mundo). */
-export function bakedWorldGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
-  const geo = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+/**
+ * Geometría con la transformación aplicada, soldada y con normales (operar en
+ * coordenadas de mundo).
+ *
+ * Recibe geometría y matriz, **no** un `THREE.Mesh`: en el worker no hay
+ * escena, y fingir un mesh sin `matrixWorld` reventaba con «Cannot read
+ * properties of undefined (reading 'elements')» dentro de `applyMatrix4`.
+ */
+export function bakedWorldGeometry(
+  geometry: THREE.BufferGeometry,
+  matrix: THREE.Matrix4,
+): THREE.BufferGeometry {
+  const geo = geometry.clone().applyMatrix4(matrix);
   const nonIndexed = geo.index ? geo.toNonIndexed() : geo;
   // Fusión puramente posicional (sin normal/uv) + soldadura manifold.
   nonIndexed.deleteAttribute("normal");

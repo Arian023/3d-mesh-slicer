@@ -68,7 +68,7 @@ console.log(
 );
 console.log();
 
-const baked = bakedWorldGeometry(mesh);
+const baked = bakedWorldGeometry(mesh.geometry, mesh.matrixWorld);
 const base = geometryToManifold(mod, baked);
 const volOriginal = base.volume();
 const areaTeorica = SIZE * SIZE;
