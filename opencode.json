@@ -11,8 +11,25 @@
           "pnpm",
           "dlx",
           "chrome-devtools-mcp@latest",
-          "--autoConnect",
+          "--executablePath",
+          "/usr/bin/google-chrome",
+          "--isolated",
+          "--viewport",
+          "1600x900",
           "--no-usage-statistics"
+        ]
+      },
+      "playwright": {
+        "type": "local",
+        "command": [
+          "pnpm",
+          "dlx",
+          "@playwright/mcp@latest",
+          "--executable-path",
+          "/usr/bin/google-chrome",
+          "--isolated",
+          "--output-dir",
+          "/tmp/opencode/playwright-mcp"
         ]
       }
     }

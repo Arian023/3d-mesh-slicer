@@ -128,7 +128,7 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   Escape (salir de modos), Ctrl/Cmd+O/S/E (importar/exportar todo/exportar
   activa). Ignorar si el foco está en input/textarea/select/contentEditable;
   ignorar combos con Alt. Todo botón con atajo lo indica en `title`.
-- Tests CDP headless: Brave está en `/usr/bin/brave-browser`; servir la app y
+- Tests CDP headless: Chrome está en `/usr/bin/google-chrome`; servir la app y
   usar `--remote-debugging-port` + WebSocket nativo de Node
   (ver `/tmp/opencode/cdp-verify.mjs`). Fijar viewport con
   `Emulation.setDeviceMetricsOverride` en la MISMA sesión (si no, las coords
@@ -162,6 +162,49 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   `Button size="xs"`) + `onauxclick` (botón central) y `onmousedown` que mata el
   autoscroll. `Slider` propaga `...extra` al `<input>`, pero el reset se
   implementa en el wrapper `.slider-row` (más robusto que atravesar el componente).
+
+## Validación en navegador (Chrome + MCP)
+
+- **Navegador estándar: Google Chrome** en `/usr/bin/google-chrome` (154.x). Las
+  pruebas, capturas y trazas se hacen SIEMPRE con él, nunca con otro navegador
+  ni con el perfil personal.
+- `opencode.json` declara dos MCP de navegador, ambos con `--executablePath` /
+  `--executable-path` a ese binario, `--isolated` (perfil temporal) y **headed**
+  por defecto:
+  - `chrome-devtools` (30 tools): consola, red, `evaluate_script`, trazas
+    (`performance_start_trace`/`performance_analyze_insight`),
+    `lighthouse_audit`, `take_heapsnapshot`. Sus tools de página exigen
+    **`pageId` numérico**, que hay que sacar de `list_pages` (devuelve texto
+    `"1: about:blank"`, no un objeto). `--viewport 1600x900` fija el tamaño de
+    ventana: sin él las coordenadas de clic caen fuera del pliegue.
+  - `playwright` (`@playwright/mcp@latest`, 25 tools): snapshot de accesibilidad,
+    `browser_find`, `browser_drop` (arrastrar un `.stl`/`.3mf` al visor),
+    `browser_run_code_unsafe` para lo que el snapshot no cubra. **Escribe sus
+    artefactos en el cwd**: sin `--output-dir` deja `.playwright-mcp/*.yml`
+    dentro del repo (también ignorado en `.gitignore`).
+- `--autoConnect` de `chrome-devtools-mcp` **no usar**: exige el Chrome diario
+  abierto con el puerto habilitado desde `chrome://inspect/#remote-debugging` y
+  busca `~/.config/google-chrome/DevToolsActivePort`, que no existe. Para
+  pegarse a una sesión ya abierta, `--browserUrl http://localhost:9222`.
+- **Headed = GPU real; headless = software.** Headed da WebGL2
+  `ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 3090/PCIe/SSE2, OpenGL ES 3.2)`.
+  Headless cae a SwiftShader (`--ozone-platform=wayland` no es compatible con
+  Vulkan según el propio Chrome), `MAX_TEXTURE_SIZE` 8192 y avisos de fallback
+  deprecado que se silencian con `--chromeArg=--enable-unsafe-swiftshader`.
+  Para juzgar el render y el rendimiento del viewport: headed. Para smokes
+  rápidos: headless (el SWM de Manifold y three no necesitan GPU).
+- `--ozone-platform=x11` **rompe Chrome** en esta máquina: crash
+  `g_main_context_pop_thread_default: assertion 'stack != NULL' failed` +
+  `MESA-LOADER: failed to open dri … Permission denied`. No usarlo.
+- El puerto de DevTools puede escuchar en una sola familia: Chrome/wayland en
+  `[::1]:9222`, X11 en `127.0.0.1:9222`. Usar siempre `localhost`.
+- Vite 8 en este entorno escucha solo en `[::1]`: usar `http://localhost:PUERTO`;
+  con `127.0.0.1` el navegador da `ERR_CONNECTION_REFUSED`.
+- Smoke de referencia (Chrome headless + CDP nativo de Node, sin librerías):
+  carga ~515 ms, `canvas` con WebGL2 vivo, 26 botones, 0 errores de consola,
+  captura PNG ~280 KB.
+- `puppeteer-mcp` está **deprecado** en npm (*Package no longer supported*) y
+  `@puppeteer/mcp` devuelve 404: no usarlos.
 
 ## Flujo de trabajo del repo
 
