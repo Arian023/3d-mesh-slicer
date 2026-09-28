@@ -340,6 +340,28 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   `e.shiftKey`). El preview de hover se apaga con `e.buttons !== 0` para que no
   salte en cada fotograma mientras la cámara se mueve.
 
+## 3MF: no existe `ThreeMFExporter` en three
+
+El plan daba por hecho que three traía `ThreeMFExporter`. **Es falso** en
+r186: `ls node_modules/three/examples/jsm/exporters/` solo tiene DRACO, EXR,
+GLTF, KTX2, OBJ, PLY, STL y USDZ. Un 3MF es un **ZIP con XML**, así que se
+genera a mano en `export3mf.ts` con el `fflate` que three ya trae vendorizado en
+`three/addons/libs/fflate.module.js` (no es el paquete `fflate` del proyecto:
+importarlo por nombre falla con MODULE_NOT_FOUND).
+
+Estructura mínima válida: `[Content_Types].xml`, `_rels/.rels` y
+`3D/3dmodel.model`. Colores con un `<basematerials>` y un `<base>` por color
+distinto; cada `<object>` lo referencia con `pid`/`pindex`.
+`displaycolor` **exige canal alfa** (`#RRGGBBFF`), si no algunos visores lo
+rechazan.
+
+**Un 3MF mal formado no da ningún error en el navegador**: se descarga bien y
+el laminador lo rechaza en silencio. Por eso `scripts/verify-3mf.mjs` valida la
+estructura, los índices de cada malla y los colores. Al escribir regex para
+parsear el XML, **trocear por `<object` y sacar cada atributo por separado**: un
+único regex con grupos opcionales sobre la etiqueta da `id` y `pindex`
+equivocados porque los cuantificadores perezosos se saltan el grupo opcional.
+
 ## Rendimiento: por qué el CSG va en un Worker (no es opcional)
 
 Medido con `scripts/bench-csg.mjs` sobre un escaneo real (llave inglesa,

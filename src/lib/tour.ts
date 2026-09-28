@@ -113,7 +113,7 @@ const STEPS: DriveStep[] = [
     popover: {
       title: "7 · Exportar",
       description:
-        "Descarga la pieza activa o todas en .stl, listas para tu slicer. Puedes reabrir este tour cuando quieras con el botón de ayuda (?) de esta barra.",
+        "Descarga la pieza activa o todas en .stl, listas para tu slicer, o un único 3MF con los colores de cada pieza. Puedes reabrir este tour cuando quieras con el botón de ayuda (?) de esta barra.",
       side: "bottom",
       align: "end",
     },

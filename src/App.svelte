@@ -9,6 +9,7 @@
   import iconExportActive from "@ktibow/iconset-material-symbols/download";
   import iconExportAll from "@ktibow/iconset-material-symbols/output";
   import iconInfo from "@ktibow/iconset-material-symbols/info";
+  import icon3mf from "@ktibow/iconset-material-symbols/view-in-ar";
   import Viewport3D from "./components/Viewport3D.svelte";
   import ControlPanel from "./components/ControlPanel.svelte";
   import PieceList from "./components/PieceList.svelte";
@@ -20,6 +21,7 @@
     clearModes,
   } from "./lib/modes.js";
   import { exportPiece, exportAll } from "./lib/three/export.js";
+  import { export3mf } from "./lib/three/export3mf.js";
   import { hasSeenTour, startTour, isTourActive } from "./lib/tour.js";
   import type { ThreeEngine } from "./lib/three/engine.js";
 
@@ -136,6 +138,23 @@
     }
   }
 
+  /** Exporta todo a un único 3MF conservando el color de cada pieza. */
+  function exportAs3mf() {
+    if (!engine) return;
+    try {
+      const filename = export3mf(engine);
+      const n = engine.pieces.filter((p) => p.mesh.visible).length;
+      appState.statusMessage = `Exportado ${filename} con ${n} pieza(s) y sus colores`;
+      snackbar(`Exportado ${filename} con colores`, undefined, true);
+    } catch (err) {
+      snackbar(
+        `Exportación 3MF fallida: ${err instanceof Error ? err.message : err}`,
+        undefined,
+        true,
+      );
+    }
+  }
+
   async function exportEverything() {
     if (!engine || appState.busy) return;
     appState.busy = true;
@@ -164,8 +183,8 @@
       /* almacenamiento no disponible: se usa el ancho por defecto */
     }
     // Atajos: modos (letras estilo Blender/Photoshop + números), vista y
-    // Ctrl/Cmd+O/S/E (importar / exportar todo / exportar activa). Los botones
-    // muestran su atajo en el tooltip.
+    // Ctrl/Cmd+O/S/E/M (importar / exportar todo / exportar activa / 3MF con
+    // colores). Los botones muestran su atajo en el tooltip.
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       const typing =
@@ -193,6 +212,9 @@
         } else if (k === "e") {
           e.preventDefault();
           exportActive();
+        } else if (k === "m") {
+          e.preventDefault();
+          exportAs3mf();
         }
         return;
       }
@@ -404,6 +426,16 @@
           onclick={() => void exportEverything()}
         >
           <Icon icon={iconExportAll} />
+        </Button>
+        <Button
+          variant="text"
+          iconType="full"
+          title="Exportar todo a un 3MF con los colores de cada pieza (Ctrl+M)"
+          aria-label="Exportar a 3MF con colores"
+          disabled={appState.pieces.length === 0 || appState.busy}
+          onclick={() => exportAs3mf()}
+        >
+          <Icon icon={icon3mf} />
         </Button>
       </span>
       <span class="divider" role="separator"></span>
