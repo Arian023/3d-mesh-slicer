@@ -228,6 +228,36 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   (auto → Siguiente → Omitir → flag=1 → reapertura) en `/tmp/opencode/tour-verify.mjs`.
 - OJO con `pkill -f '<patrón>'`: si el patrón aparece en la propia línea del
   shell, el shell se mata a sí mismo (SIGTERM). Para puertos usar `fuser -k PUERTO/tcp`.
+  Para procesos Chrome usar el truco de corchetes (`pkill -f 'hist-prof[i]le'`),
+  que no se automachea. Además: borrar el perfil de un Chrome EN EJECUCIÓN no
+  lo mata (el puerto sigue ocupado y el siguiente Chrome muere en silencio):
+  matar primero, verificar el puerto libre (`curl …/json/list`), y luego lanzar.
+
+## Historial extendido (transformar + seleccionar + desplegable)
+
+- Las instantáneas (`PieceSnapshot`) incluyen ahora `selected: number[]`;
+  `SelectionManager.selectedFaces()/restore()` la serializan/restauran y
+  `restoreSnapshot` la reaplica (antes la selección se perdía al deshacer).
+- Publicación diferida para no contaminar con pasos vacíos: el gizmo guarda en
+  `mouseDown` y publica en `mouseUp` solo si hubo `objectChange`
+  (`Mover/Rotar/Escalar pieza` según `transform.mode`); los trazos de
+  pincel/región/lazo guardan en `pointerdown` y publican en `pointerup` solo si
+  cambió el conteo; `selOp` igual (compara antes/después).
+- Cada entrada lleva `label`; `undo/redo` lo devuelven; `undoTo/redoTo` saltan
+  N pasos. El `topstatus` es ahora un `<select class="history-select">` sutil
+  DENTRO del grupo derecho (antes quedaba a la izquierda porque solo
+  `.top-actions` lleva `margin-left: auto`): muestra el estado y lista
+  Deshacer/ Rehacer hasta un punto; al elegir vuelve a `current`.
+- Conteo de tris honesto (`triangleCount()` en `engine.ts`: con geometría
+  indexada manda `index.count`, no `position.count`): un cubo de 12 tris y 8
+  vértices mostraba "3 triángulos" en los 6 sitios (carga STL/3MF/OBJ, lista de
+  piezas, corte). Verificado: cubo 20³ da 12.
+- Verificación CDP (`/tmp/opencode/history-verify.mjs`, cubo STL sintético por
+  drop): Importar → Región(2 caras) → Pincel(6) → undo 6→2→0 → redo → 6 →
+  Mover (posX 0→5.05) → undo 0 → redo 5.05 → salto u:0 (0 piezas) → redo-all
+  (1 pieza, sel 6). OJO: en mallas gruesas el pincel puede no pintar nada
+  (aproximación por centroides, comportamiento correcto, no bug): el test usa
+  Región (determinista) + pincel a tamaño 60.
 
 ## Flujo de trabajo del repo
 

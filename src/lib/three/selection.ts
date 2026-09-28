@@ -386,6 +386,23 @@ export class SelectionManager {
     this.refreshColors(mesh);
   }
 
+  /** Caras seleccionadas (copia, para instantáneas del historial). */
+  selectedFaces(mesh: StdMesh): number[] {
+    return Array.from(this.cache.get(mesh.uuid)?.selected ?? []);
+  }
+
+  /** Restaura una selección guardada (tras Deshacer/Rehacer). */
+  restore(mesh: StdMesh, faces: number[]) {
+    this.ensure(mesh);
+    const data = this.cache.get(mesh.uuid);
+    if (!data) return;
+    data.selected.clear();
+    for (const f of faces) {
+      if (Number.isInteger(f) && f >= 0 && f < data.faceCount) data.selected.add(f);
+    }
+    this.refreshColors(mesh);
+  }
+
   clearAll() {
     for (const [, d] of this.cache) d.selected.clear();
   }

@@ -1,5 +1,6 @@
-// Fase 5: historial Deshacer/Rehacer con instantáneas de piezas.
-// Las instantáneas clonan posiciones + índice + transformaciones (máx. 30 pasos).
+// Historial Deshacer/Rehacer con instantáneas de piezas.
+// Las instantáneas clonan posiciones + índice + transformaciones + selección
+// (máx. 30 pasos). Cada entrada lleva etiqueta para el desplegable de historial.
 
 import * as THREE from 'three';
 import type { ThreeEngine } from './three/engine.js';
@@ -14,6 +15,14 @@ export interface PieceSnapshot {
   scale: [number, number, number];
   positions: Float32Array;
   index: Uint32Array | null;
+  /** Caras seleccionadas (se restauran con la instantánea). */
+  selected: number[];
+}
+
+export interface HistoryEntry {
+  /** Describe la acción que siguió al punto guardado (lo que se deshace). */
+  label: string;
+  snapshot: SceneSnapshot;
 }
 
 export type SceneSnapshot = PieceSnapshot[];
@@ -21,31 +30,57 @@ export type SceneSnapshot = PieceSnapshot[];
 const MAX_STEPS = 30;
 
 class History {
-  undoStack: SceneSnapshot[] = $state([]);
-  redoStack: SceneSnapshot[] = $state([]);
+  undoStack: HistoryEntry[] = $state([]);
+  redoStack: HistoryEntry[] = $state([]);
   canUndo = $derived(this.undoStack.length > 0);
   canRedo = $derived(this.redoStack.length > 0);
 
-  checkpoint(engine: ThreeEngine) {
-    this.undoStack.push(engine.takeSnapshot());
+  /** Guarda el estado previo a `label` como nuevo punto (ramifica: vacía rehacer). */
+  pushSnapshot(snapshot: SceneSnapshot, label: string) {
+    this.undoStack.push({ label, snapshot });
     if (this.undoStack.length > MAX_STEPS) this.undoStack.shift();
     this.redoStack = [];
   }
 
-  undo(engine: ThreeEngine): boolean {
-    const snap = this.undoStack.pop();
-    if (!snap) return false;
-    this.redoStack.push(engine.takeSnapshot());
-    engine.restoreSnapshot(snap);
-    return true;
+  checkpoint(engine: ThreeEngine, label = 'Acción') {
+    this.pushSnapshot(engine.takeSnapshot(), label);
   }
 
-  redo(engine: ThreeEngine): boolean {
-    const snap = this.redoStack.pop();
-    if (!snap) return false;
-    this.undoStack.push(engine.takeSnapshot());
-    engine.restoreSnapshot(snap);
-    return true;
+  undo(engine: ThreeEngine): string | null {
+    const entry = this.undoStack.pop();
+    if (!entry) return null;
+    this.redoStack.push({ label: entry.label, snapshot: engine.takeSnapshot() });
+    engine.restoreSnapshot(entry.snapshot);
+    return entry.label;
+  }
+
+  redo(engine: ThreeEngine): string | null {
+    const entry = this.redoStack.pop();
+    if (!entry) return null;
+    this.undoStack.push({ label: entry.label, snapshot: engine.takeSnapshot() });
+    engine.restoreSnapshot(entry.snapshot);
+    return entry.label;
+  }
+
+  /**
+   * Deshace hasta dejar vigente el estado guardado en `undoStack[index]`
+   * (tantos Deshacer como sea necesario). Devuelve pasos y etiqueta destino.
+   */
+  undoTo(engine: ThreeEngine, index: number): { steps: number; label: string } | null {
+    if (!Number.isInteger(index) || index < 0 || index >= this.undoStack.length) return null;
+    const label = this.undoStack[index].label;
+    const n = this.undoStack.length - index;
+    for (let k = 0; k < n; k++) this.undo(engine);
+    return { steps: n, label };
+  }
+
+  /** Rehace hasta dejar vigente el estado guardado en `redoStack[index]`. */
+  redoTo(engine: ThreeEngine, index: number): { steps: number; label: string } | null {
+    if (!Number.isInteger(index) || index < 0 || index >= this.redoStack.length) return null;
+    const label = this.redoStack[index].label;
+    const n = this.redoStack.length - index;
+    for (let k = 0; k < n; k++) this.redo(engine);
+    return { steps: n, label };
   }
 
   clear() {
@@ -59,6 +94,7 @@ export function snapshotPiece(
   name: string,
   color: string,
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>,
+  selected: number[] = [],
 ): PieceSnapshot {
   const pos = mesh.geometry.attributes.position as THREE.BufferAttribute;
   return {
@@ -71,6 +107,7 @@ export function snapshotPiece(
     scale: [mesh.scale.x, mesh.scale.y, mesh.scale.z],
     positions: new Float32Array(pos.array),
     index: mesh.geometry.index ? new Uint32Array(mesh.geometry.index.array) : null,
+    selected: [...selected],
   };
 }
 

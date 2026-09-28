@@ -10,7 +10,7 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { TransformMode } from '../stores.svelte.js';
 import { SelectionManager, patchBVH } from './selection.js';
-import { snapshotPiece, type SceneSnapshot } from '../history.svelte.js';
+import { history, snapshotPiece, type SceneSnapshot } from '../history.svelte.js';
 import { parse3MF } from './threemf.js';
 
 export interface Piece {
@@ -27,6 +27,16 @@ export interface EngineEvents {
 
 const PALETTE = ['#6750a4', '#006a6a', '#984061', '#4c662b', '#904b3c', '#3f5285'];
 
+/**
+ * Nº de triángulos honesto con geometría indexada o sopa: tras
+ * `mergeVertices`/Manifold hay índice y `position.count/3` contaría vértices
+ * (un cubo de 12 tris con 8 vértices diría "3"). Con índice manda `index.count`.
+ */
+export function triangleCount(geo: THREE.BufferGeometry): number {
+  const n = geo.index ? geo.index.count : geo.attributes.position.count;
+  return Math.round(n / 3);
+}
+
 let pieceCounter = 0;
 
 export class ThreeEngine {
@@ -42,6 +52,9 @@ export class ThreeEngine {
   private loader = new STLLoader();
   private raycaster = new THREE.Raycaster();
   private container: HTMLElement;
+  /** Instantánea previa a un arrastre del gizmo (solo se publica si hubo cambio). */
+  private pendingTransform: SceneSnapshot | null = null;
+  private transformChanged = false;
 
   constructor(container: HTMLElement, events: EngineEvents) {
     this.container = container;
@@ -91,6 +104,25 @@ export class ThreeEngine {
     this.transform.setSize(0.9);
     this.transform.addEventListener('dragging-changed', (e) => {
       this.orbit.enabled = !(e as unknown as { value: boolean }).value;
+    });
+    // Historial del gizmo: se guarda el estado al agarrar y solo se publica
+    // al soltar si el objeto cambió (evita pasos vacíos por clics sin arrastre).
+    this.transform.addEventListener('mouseDown', () => {
+      this.pendingTransform = this.takeSnapshot();
+      this.transformChanged = false;
+    });
+    this.transform.addEventListener('objectChange', () => {
+      this.transformChanged = true;
+    });
+    this.transform.addEventListener('mouseUp', () => {
+      const pre = this.pendingTransform;
+      this.pendingTransform = null;
+      if (!pre || !this.transformChanged) return;
+      const mode = this.transform.mode as TransformMode;
+      const label =
+        mode === 'rotate' ? 'Rotar pieza' : mode === 'scale' ? 'Escalar pieza' : 'Mover pieza';
+      history.pushSnapshot(pre, label);
+      this.events.onStatus(label);
     });
     // Desde three r169 TransformControls ya no es un Object3D: a la escena
     // se añade su helper (gizmo/planos), no el control.
@@ -196,7 +228,7 @@ export class ThreeEngine {
 
     this.fitCameraToObject(mesh);
     this.events.onPiecesChanged();
-    const tris = Math.round(geometry.attributes.position.count / 3);
+    const tris = triangleCount(geometry);
     this.events.onStatus(`${fileName}: ${tris.toLocaleString('es')} triángulos`);
     return piece;
   }
@@ -248,10 +280,7 @@ export class ThreeEngine {
       const color = PALETTE[pieceCounter % PALETTE.length];
       created.push(await this.addGeometry(welded, m.name, color, { center: true }));
     }
-    const totalTris = created.reduce(
-      (n, p) => n + Math.round(p.mesh.geometry.attributes.position.count / 3),
-      0,
-    );
+    const totalTris = created.reduce((n, p) => n + triangleCount(p.mesh.geometry), 0);
     this.events.onStatus(
       `${fileName}: ${created.length} pieza(s), ${totalTris.toLocaleString('es')} triángulos`,
     );
@@ -315,10 +344,7 @@ export class ThreeEngine {
       const color = PALETTE[pieceCounter % PALETTE.length];
       created.push(await this.addGeometry(g.geometry, g.name, color, { center: true }));
     }
-    const totalTris = created.reduce(
-      (n, p) => n + Math.round(p.mesh.geometry.attributes.position.count / 3),
-      0,
-    );
+    const totalTris = created.reduce((n, p) => n + triangleCount(p.mesh.geometry), 0);
     this.fitCameraToObject(created[created.length - 1].mesh);
     this.events.onStatus(
       `${fileName}: ${created.length} pieza(s), ${totalTris.toLocaleString('es')} triángulos (materiales .mtl ignorados)`,
@@ -415,9 +441,11 @@ export class ThreeEngine {
     pieceCounter = 0;
   }
 
-  /** Instantánea para Deshacer/Rehacer (Fase 5). */
+  /** Instantánea para Deshacer/Rehacer (incluye la selección de cada pieza). */
   takeSnapshot(): SceneSnapshot {
-    return this.pieces.map((p) => snapshotPiece(p.id, p.name, p.color, p.mesh));
+    return this.pieces.map((p) =>
+      snapshotPiece(p.id, p.name, p.color, p.mesh, this.selection.selectedFaces(p.mesh)),
+    );
   }
 
   restoreSnapshot(snap: SceneSnapshot) {
@@ -454,6 +482,7 @@ export class ThreeEngine {
       this.scene.add(mesh);
       this.pieces.push({ id: s.id, name: s.name, mesh, color: s.color });
       this.selection.ensure(mesh);
+      this.selection.restore(mesh, s.selected ?? []);
     }
     if (!this.pieces.some((p) => p.id === this.activePieceId)) {
       this.activePieceId = this.pieces[0]?.id ?? null;

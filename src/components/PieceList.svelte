@@ -51,7 +51,7 @@
 
   function remove(id: string) {
     if (!engine) return;
-    history.checkpoint(engine);
+    history.checkpoint(engine, 'Eliminar pieza');
     engine.removePiece(id);
     if (isolatedId === id) isolatedId = null;
   }

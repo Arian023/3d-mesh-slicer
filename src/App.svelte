@@ -63,14 +63,41 @@
 
   function undo() {
     if (!engine || !history.canUndo) return;
-    history.undo(engine);
-    appState.statusMessage = 'Deshecho';
+    const label = history.undo(engine);
+    appState.statusMessage = label ? `Deshecho: ${label}` : 'Deshecho';
   }
 
   function redo() {
     if (!engine || !history.canRedo) return;
-    history.redo(engine);
-    appState.statusMessage = 'Rehecho';
+    const label = history.redo(engine);
+    appState.statusMessage = label ? `Rehecho: ${label}` : 'Rehecho';
+  }
+
+  // Desplegable de historial (sutil): salta a un punto con Deshacer/Rehacer
+  // múltiples. Tras saltar vuelve a mostrar el estado actual.
+  let historySel = $state('current');
+
+  function jumpHistory() {
+    const v = historySel;
+    historySel = 'current';
+    if (!engine || v === 'current') return;
+    const sep = v.lastIndexOf(':');
+    const kind = v.slice(0, sep);
+    const idx = Number(v.slice(sep + 1));
+    if (!Number.isInteger(idx)) return;
+    if (kind === 'u') {
+      const res = history.undoTo(engine, idx);
+      if (res) {
+        appState.statusMessage =
+          res.steps === 1 ? `Deshecho: ${res.label}` : `Deshecho ×${res.steps} hasta: ${res.label}`;
+      }
+    } else if (kind === 'r') {
+      const res = history.redoTo(engine, idx);
+      if (res) {
+        appState.statusMessage =
+          res.steps === 1 ? `Rehecho: ${res.label}` : `Rehecho ×${res.steps} hasta: ${res.label}`;
+      }
+    }
   }
 
   function frameActive() {
@@ -79,7 +106,9 @@
   }
 
   function centerPivot() {
-    engine?.centerPivot();
+    if (!engine?.getActiveMesh()) return;
+    history.checkpoint(engine, 'Centrar pívot');
+    engine.centerPivot();
   }
 
   async function exportActive() {
@@ -252,8 +281,32 @@
         <Icon icon={iconCenter} />
       </Button>
     </div>
-    <div class="topstatus">{appState.statusMessage}</div>
     <div class="top-actions">
+      <!-- Historial: muestra el estado y permite saltar a un punto anterior
+        o posterior (Deshacer/Rehacer múltiples). -->
+      <select
+        class="history-select"
+        bind:value={historySel}
+        onchange={jumpHistory}
+        title="{appState.statusMessage} — clic para ver el historial"
+        aria-label="Historial de acciones"
+      >
+        <option value="current">{appState.statusMessage}</option>
+        {#if history.undoStack.length > 0}
+          <optgroup label="Deshacer hasta">
+            {#each [...history.undoStack].map((e, i) => ({ e, i })).reverse() as { e, i } (i)}
+              <option value="u:{i}">Deshacer: {e.label}</option>
+            {/each}
+          </optgroup>
+        {/if}
+        {#if history.redoStack.length > 0}
+          <optgroup label="Rehacer hasta">
+            {#each [...history.redoStack].map((e, i) => ({ e, i })).reverse() as { e, i } (i)}
+              <option value="r:{i}">Rehacer: {e.label}</option>
+            {/each}
+          </optgroup>
+        {/if}
+      </select>
       <Button variant="text" iconType="full" title="Deshacer (Ctrl+Z)" aria-label="Deshacer" disabled={!history.canUndo} onclick={undo}>
         <Icon icon={iconUndo} />
       </Button>
@@ -398,15 +451,28 @@
     margin: 0.35rem 0.25rem;
     background: var(--m3c-outline-variant);
   }
-  .topstatus {
+  /* Historial sutil: parece texto de estado, pero despliega los puntos
+     Deshacer/Rehacer. Vive junto a sus botones, anclado a la derecha. */
+  .history-select {
     font-size: 0.85rem;
-    opacity: 0.8;
-    text-align: right;
+    color: var(--m3c-on-surface-variant);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--m3-shape-small);
+    padding: 0.3rem 0.1rem 0.3rem 0.5rem;
+    margin-right: 0.25rem;
+    max-width: 16rem;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
-    flex: 0 1 auto;
+    cursor: pointer;
+  }
+  .history-select:hover {
+    border-color: var(--m3c-outline-variant);
+  }
+  .history-select:focus-visible {
+    outline: 2px solid var(--m3c-primary);
+    outline-offset: 1px;
   }
   .busy {
     max-width: 560px;
@@ -473,7 +539,7 @@
     }
   }
   @media (max-width: 1100px) {
-    .topstatus {
+    .history-select {
       display: none;
     }
   }

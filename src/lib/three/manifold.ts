@@ -8,6 +8,7 @@ import type { ManifoldToplevel } from 'manifold-3d';
 import wasmUrl from 'manifold-3d/manifold.wasm?url';
 import { getManifoldModule, setWasmUrl } from 'manifold-3d/lib/wasm.js';
 import type { ThreeEngine } from './engine.js';
+import { triangleCount } from './engine.js';
 
 let wasmReady = false;
 async function manifold(): Promise<ManifoldToplevel> {
@@ -137,8 +138,8 @@ export async function splitActiveByPlane(
   return {
     nameA: pieceA.name,
     nameB: pieceB.name,
-    trisA: Math.round(geoA.attributes.position.count / 3),
-    trisB: Math.round(geoB.attributes.position.count / 3),
+    trisA: triangleCount(geoA),
+    trisB: triangleCount(geoB),
   };
 }
 

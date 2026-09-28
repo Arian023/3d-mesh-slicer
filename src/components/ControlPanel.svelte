@@ -50,6 +50,15 @@
   function selOp(op: string) {
     const mesh = activeMesh();
     if (!mesh || !engine) return;
+    const labels: Record<string, string> = {
+      grow: 'Expandir selección',
+      smooth: 'Suavizar selección',
+      fill: 'Rellenar selección',
+      invert: 'Invertir selección',
+      clear: 'Limpiar selección',
+    };
+    const before = engine.selection.countFor(mesh);
+    const pre = engine.takeSnapshot();
     let n = 0;
     if (op === 'grow') n = engine.selection.grow(mesh);
     if (op === 'smooth') n = engine.selection.smooth(mesh);
@@ -57,13 +66,16 @@
     if (op === 'invert') n = engine.selection.invert(mesh);
     if (op === 'clear') engine.selection.clear(mesh);
     refreshCount();
+    if (engine.selection.countFor(mesh) !== before) {
+      history.pushSnapshot(pre, labels[op] ?? op);
+    }
     appState.statusMessage =
       op === 'clear' ? 'Selección limpiada' : `${op}: ${n.toLocaleString('es')} caras`;
   }
 
   async function createJoint() {
     if (!engine || appState.busy) return;
-    history.checkpoint(engine);
+    history.checkpoint(engine, 'Crear encastre');
     appState.busy = true;
     appState.busyLabel = 'Preparando encastre…';
     try {
@@ -86,7 +98,7 @@
   }
   async function cutByPlane() {
     if (!engine || appState.busy) return;
-    history.checkpoint(engine);
+    history.checkpoint(engine, 'Corte por plano');
     appState.busy = true;
     appState.busyLabel = 'Preparando corte…';
     try {
@@ -158,7 +170,7 @@
         variant="text"
         disabled={appState.pieces.length === 0}
         onclick={() => {
-          if (engine) history.checkpoint(engine);
+          if (engine) history.checkpoint(engine, 'Limpiar escena');
           engine?.clear();
         }}
       >

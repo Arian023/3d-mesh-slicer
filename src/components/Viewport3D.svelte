@@ -1,8 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ThreeEngine } from '../lib/three/engine.js';
+  import { triangleCount } from '../lib/three/engine.js';
   import { appState } from '../lib/stores.svelte.js';
   import { history } from '../lib/history.svelte.js';
+  import type { SceneSnapshot } from '../lib/history.svelte.js';
 
   let { engine = $bindable<ThreeEngine | null>(null) }: { engine: ThreeEngine | null } = $props();
 
@@ -13,6 +15,15 @@
   let painting = false;
   let lassoPoints: Array<{ x: number; y: number }> = [];
   let lastSyncActive: string | null = null;
+  // Trazo en curso: el estado previo solo entra al historial si el trazo
+  // cambió la selección (evita clonar geometría por clics que no pintan).
+  let pendingSel: { snap: SceneSnapshot; count: number; label: string } | null = null;
+
+  function selGestureLabel(): string {
+    if (appState.selectionMode === 'region') return 'Región';
+    if (appState.selectionMode === 'lasso') return 'Lazo';
+    return 'Pincel';
+  }
 
   function syncPieces() {
     if (!engine) return;
@@ -21,7 +32,7 @@
       name: p.name,
       visible: p.mesh.visible,
       color: p.color,
-      triangleCount: Math.round(p.mesh.geometry.attributes.position.count / 3),
+      triangleCount: triangleCount(p.mesh.geometry),
     }));
     appState.activePieceId = engine.activePieceId;
     appState.selectedCount = engine.activePieceId
@@ -36,7 +47,7 @@
     if (!engine) return;
     const list = Array.from(files);
     if (list.length === 0) return;
-    history.checkpoint(engine);
+    history.checkpoint(engine, 'Importar modelo');
     appState.isLoadingModel = true;
     try {
       for (const f of list) await engine.loadModelFile(f);
@@ -102,6 +113,11 @@
       onStatus: (msg) => (appState.statusMessage = msg),
     });
     engine = eng;
+    // Gancho solo-DEV para verificación por CDP (posiciones, selección).
+    // En producción (`vite build`) `import.meta.env.DEV` es false y no se expone.
+    if (import.meta.env.DEV) {
+      (window as unknown as { __slicerEngine?: ThreeEngine }).__slicerEngine = eng;
+    }
     syncPieces();
 
     const onDragOver = (e: DragEvent) => {
@@ -123,6 +139,11 @@
       const mesh = engine.getActiveMesh();
       if (!mesh) return;
       engine.selection.ensure(mesh);
+      pendingSel = {
+        snap: engine.takeSnapshot(),
+        count: engine.selection.countFor(mesh),
+        label: selGestureLabel(),
+      };
       painting = true;
       engine.orbit.enabled = false;
       engine.transform.detach();
@@ -158,6 +179,16 @@
         }
         lassoPoints = [];
         drawLasso();
+      }
+      // Publicar el trazo en el historial solo si cambió la selección.
+      if (pendingSel) {
+        const mesh = engine.getActiveMesh();
+        const now = mesh ? engine.selection.countFor(mesh) : pendingSel.count;
+        if (now !== pendingSel.count) {
+          history.pushSnapshot(pendingSel.snap, pendingSel.label);
+          appState.statusMessage = `${pendingSel.label}: ${now.toLocaleString('es')} caras`;
+        }
+        pendingSel = null;
       }
       // Re-enganchar gizmo si había modo de transformación.
       if (appState.transformMode) engine.setTransformMode(appState.transformMode);
