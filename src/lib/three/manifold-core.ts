@@ -377,6 +377,39 @@ const sizeTmp = new THREE.Vector3();
 // parte en dos. Es la operación que hace falta para imprimir figuras grandes.
 // ---------------------------------------------------------------------------
 
+export interface CutPlane {
+  /** Punto de la región (centroide ponderado por área), en coords. mundo. */
+  centroid: THREE.Vector3;
+  /** Normal media de la región, en coords. mundo. */
+  normal: THREE.Vector3;
+  /** Área proyectada de la región (mm²). */
+  area: number;
+}
+
+/**
+ * Ajusta un plano a la región seleccionada: su centroide y su normal media
+ * ponderada por área. Es lo que define «dónde» corta «Aplicar corte», y está
+ * separado para que el preview pueda dibujar el plano **sin** hacer el
+ * booleano (que en un modelo real tarda segundos).
+ *
+ * Lanza si la selección es degenerada, típicamente porque cubre una
+ * superficie cerrada (una esfera entera anula la normal).
+ */
+export function fitPlaneToFaces(
+  geo: THREE.BufferGeometry,
+  faces: Set<number>,
+  matrix: THREE.Matrix4,
+): CutPlane {
+  // `buildPinSoup` con profundidad 0 ya calcula justo esto: centroide, normal
+  // y área. Reutilizarlo evita dos implementaciones de la misma fórmula.
+  const probe = buildPinSoup(geo, faces, matrix, 0, 0);
+  return {
+    centroid: probe.centroid.clone(),
+    normal: probe.normal.clone(),
+    area: probe.area,
+  };
+}
+
 export interface ThroughCutResult {
   /** Las dos mitades, de mayor a menor volumen. */
   pieces: Manifold[];
@@ -422,12 +455,11 @@ export function splitThroughSelection(
 ): ThroughCutResult {
   const c = Math.max(clearance, 0);
 
-  // `buildPinSoup` con profundidad 0 solo sirve para medir: da el centroide y
-  // la normal media de la región, y lanza si la selección es degenerada
-  // (pintar una superficie entera anula la normal).
-  const probe = buildPinSoup(geo, faces, matrix, 0, 0);
-  const n = probe.normal;
-  const originOffset = probe.centroid.dot(n);
+  // `fitPlaneToFaces` da el plano que define el corte. Reutilizado por el
+  // preview, que dibuja este mismo plano sin hacer el booleano.
+  const plane = fitPlaneToFaces(geo, faces, matrix);
+  const n = plane.normal;
+  const originOffset = plane.centroid.dot(n);
 
   // `trimByPlane` conserva el lado NEGATIVO de cada plano, así que la mitad
   // de arriba se pide con la normal invertida. Separando los dos planos
@@ -448,7 +480,7 @@ export function splitThroughSelection(
 
   return {
     pieces: parts,
-    area: probe.area,
+    area: plane.area,
     kerf: c,
     lostVolume: volumeBefore - parts.reduce((s, p) => s + p.volume(), 0),
   };

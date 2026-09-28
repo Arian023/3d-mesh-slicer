@@ -35,20 +35,94 @@
     extractPlug,
     splitThrough,
   } from "../lib/three/manifold.js";
+  import { fitPlaneToFaces } from "../lib/three/manifold-core.js";
   import { history } from "../lib/history.svelte.js";
   import type { ThreeEngine } from "../lib/three/engine.js";
 
   let { engine }: { engine: ThreeEngine | null } = $props();
 
+  // Etiquetas cortas a propósito: con el panel en su ancho mínimo (240 px) cada
+  // pestaña dispone de 53 px, y «Seleccionar» necesita 73 y se cortaba. Tres
+  // verbos en paralelo además se leen mejor.
   const TABS: Array<{ id: UiTab; label: string; hint: string }> = [
-    { id: "transform", label: "Mover", hint: "Gizmo de transformación" },
-    { id: "selection", label: "Seleccionar", hint: "Pincel, región y lazo" },
-    { id: "cut", label: "Corte", hint: "Corte por plano y encastres" },
+    {
+      id: "transform",
+      label: "Mover",
+      hint: "Transformar la pieza: mover, rotar y escalar",
+    },
+    {
+      id: "selection",
+      label: "Pintar",
+      hint: "Seleccionar caras: pincel, región y lazo",
+    },
+    {
+      id: "cut",
+      label: "Cortar",
+      hint: "Corte por plano, corte por región y encastres",
+    },
   ];
 
   function resetSlider(key: keyof typeof DEFAULTS) {
     appState[key] = DEFAULTS[key];
   }
+
+  // --- Vista previa del corte (Fase 11) -------------------------------------
+  // Ajusta un plano a la región pintada y lo dibuja. NO hace booleanos: por eso
+  // puede recalcularse en cada cambio de selección y seguir a 60 fps, cuando
+  // el corte real tarda de 1 a 4 segundos.
+  let planeInfo = $state<{ area: number } | null>(null);
+
+  function updateCutPreview() {
+    if (!engine) return;
+    const mesh = engine.getActiveMesh();
+    if (!mesh || appState.selectedCount === 0) {
+      engine.showCutPlane(null, 0);
+      planeInfo = null;
+      return;
+    }
+    const data = engine.selection.data(mesh);
+    if (!data || data.selected.size === 0) {
+      engine.showCutPlane(null, 0);
+      planeInfo = null;
+      return;
+    }
+    try {
+      const plane = fitPlaneToFaces(
+        mesh.geometry,
+        data.selected,
+        mesh.matrixWorld,
+      );
+      // El disco se dimensiona con la esfera envolvente, que abarque la pieza
+      // sea cual sea la orientación del corte. Con la diagonal quedaba
+      // enormes (escala 244 en una figura de 187 mm) y tapaba el modelo.
+      mesh.geometry.computeBoundingSphere();
+      const radio = mesh.geometry.boundingSphere?.radius ?? 1;
+      engine.showCutPlane(plane, radio * 2);
+      planeInfo = { area: plane.area };
+    } catch {
+      // Región degenerada (superficie cerrada, sin plano definido).
+      engine.showCutPlane(null, 0);
+      planeInfo = null;
+    }
+  }
+
+  // Recalcular el plano cuando cambia la pestaña activa, el número de caras
+  // seleccionadas o la pieza activa. Es un efecto y no un watcher de cada
+  // mousemove: el plano solo depende de la región, no del puntero.
+  $effect(() => {
+    // Se referencian para que el efecto se re-ejecute con estos cambios.
+    void appState.uiTab;
+    void appState.selectedCount;
+    void appState.activePieceId;
+    void appState.pieces.length;
+    void appState.version;
+    updateCutPreview();
+  });
+
+  /** Oculta el plano mientras hay una operación pesada en curso. */
+  $effect(() => {
+    if (appState.busy && engine) engine.showCutPlane(null, 0);
+  });
 
   function activeMesh() {
     return engine?.getActiveMesh() ?? null;
@@ -545,16 +619,21 @@
         <div class="row label">Aplicar corte (partir en dos)</div>
         <p class="hint">
           Pinta una <strong>franja</strong> que cruce la pieza de lado a lado y esto
-          la parte en dos mitades que encajan. Es lo que sirve cuando la figura no
-          cabe en la cama de la impresora.
+          la parte en dos mitades que encajan. El disco cian del visor marca exactamente
+          por dónde se va a cortar.
         </p>
+        {#if planeInfo}
+          <p class="hint plane-info">
+            Plano ajustado a la zona pintada · área {planeInfo.area.toFixed(1)} mm²
+          </p>
+        {/if}
         <div class="row">
           <Button
             variant="filled"
             disabled={appState.pieces.length === 0 ||
               appState.busy ||
               appState.selectedCount === 0}
-            title="Partir la pieza en dos por la franja pintada"
+            title="Partir la pieza en dos por el plano que muestra el disco"
             onclick={() => void applyCut()}
           >
             Aplicar corte
@@ -744,6 +823,13 @@
     font-size: 0.8rem;
     line-height: 1.45;
     opacity: 0.75;
+  }
+  /* Lectura del plano ajustado: va en tono de acento para que se distinga de
+     una explicación normal. */
+  .plane-info {
+    color: #4dd8e6;
+    opacity: 0.95;
+    font-variant-numeric: tabular-nums;
   }
   kbd {
     font-family: inherit;

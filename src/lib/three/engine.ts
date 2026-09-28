@@ -10,6 +10,7 @@ import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import type { TransformMode } from "../stores.svelte.js";
 import { SelectionManager, patchBVH } from "./selection.js";
+import type { CutPlane } from "./manifold-core.js";
 import {
   history,
   snapshotPiece,
@@ -56,6 +57,10 @@ export class ThreeEngine {
   camera: THREE.PerspectiveCamera;
   orbit: OrbitControls;
   transform: TransformControls;
+  /** Disco translúcido que marca el plano del corte (Fase 11). */
+  cutPlane: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  /** Contorno del disco del corte: se lee mejor que subir la opacidad. */
+  cutPlaneEdge: THREE.LineLoop<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   pieces: Piece[] = [];
   activePieceId: string | null = null;
   events: EngineEvents;
@@ -106,6 +111,44 @@ export class ThreeEngine {
 
     const axes = new THREE.AxesHelper(30);
     this.scene.add(axes);
+
+    // Vista previa del corte: un disco translúcido que marca el plano por el
+    // que se va a partir la pieza. Se crea una vez y se mueve; recrearlo cada
+    // vez que cambia la selección generaría basura en la GPU.
+    this.cutPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({
+        color: 0x00e5ff,
+        transparent: true,
+        // Translúcido y sin escribir en el buffer de profundidad: es un
+        // auxiliar, no debe tapar el modelo ni crear artefactos al orbitar.
+        opacity: 0.14,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    this.cutPlane.visible = false;
+    this.cutPlane.renderOrder = 2;
+    this.scene.add(this.cutPlane);
+
+    // Borde del disco: con el relleno al 14% el plano se distingue mejor con
+    // una línea nítida que si se sube la opacidad y tapa la pieza.
+    this.cutPlaneEdge = new THREE.LineLoop(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(-0.5, -0.5, 0),
+        new THREE.Vector3(0.5, -0.5, 0),
+        new THREE.Vector3(0.5, 0.5, 0),
+        new THREE.Vector3(-0.5, 0.5, 0),
+      ]),
+      new THREE.LineBasicMaterial({
+        color: 0x00e5ff,
+        transparent: true,
+        opacity: 0.9,
+      }),
+    );
+    this.cutPlaneEdge.visible = false;
+    this.cutPlaneEdge.renderOrder = 3;
+    this.scene.add(this.cutPlaneEdge);
 
     this.orbit = new OrbitControls(this.camera, this.renderer.domElement);
     this.orbit.enableDamping = true;
@@ -450,6 +493,34 @@ export class ThreeEngine {
     this.orbit.update();
   }
 
+  /**
+   * Muestra (o esconde) el plano por el que se partiría la pieza.
+   *
+   * No hace ningún booleano: solo coloca un disco en el plano ajustado a la
+   * región. Es lo que permite previsualizar el corte a 60 fps cuando el CSG
+   * real tarda segundos (medido: 1,3-3,9 s en un modelo de 300 000 caras).
+   */
+  showCutPlane(plane: CutPlane | null, extent: number) {
+    if (!plane) {
+      this.cutPlane.visible = false;
+      this.cutPlaneEdge.visible = false;
+      return;
+    }
+    // `PlaneGeometry` está en el plano XY con normal +Z, así que hay que
+    // orientarla a la normal ajustada con `quaternion.setFromUnitVectors`.
+    const q = this.cutPlane.quaternion.setFromUnitVectors(
+      new THREE.Vector3(0, 0, 1),
+      plane.normal,
+    );
+    this.cutPlane.position.copy(plane.centroid);
+    this.cutPlane.scale.setScalar(Math.max(1, extent));
+    this.cutPlane.visible = true;
+    this.cutPlaneEdge.position.copy(this.cutPlane.position);
+    this.cutPlaneEdge.quaternion.copy(q);
+    this.cutPlaneEdge.scale.setScalar(Math.max(1, extent));
+    this.cutPlaneEdge.visible = true;
+  }
+
   /** Encuadra el conjunto de todas las piezas («Ensamblaje»). */
   frameAll() {
     if (this.pieces.length === 0) return;
@@ -590,6 +661,10 @@ export class ThreeEngine {
     this.scene.remove(this.transform.getHelper());
     this.transform.dispose();
     this.orbit.dispose();
+    this.cutPlane.geometry.dispose();
+    (this.cutPlane.material as THREE.Material).dispose();
+    this.cutPlaneEdge.geometry.dispose();
+    (this.cutPlaneEdge.material as THREE.Material).dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
