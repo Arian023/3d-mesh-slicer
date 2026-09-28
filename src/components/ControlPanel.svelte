@@ -1,14 +1,23 @@
 <script lang="ts">
   import { Button, ConnectedButtons, Card, Slider, LinearProgress, snackbar, Icon } from 'm3-svelte';
   import iconReset from '@ktibow/iconset-material-symbols/restart-alt';
+  import iconMove from '@ktibow/iconset-material-symbols/move';
+  import iconRotate from '@ktibow/iconset-material-symbols/rotate-right';
+  import iconScale from '@ktibow/iconset-material-symbols/expand';
+  import iconBrush from '@ktibow/iconset-material-symbols/brush';
+  import iconRegion from '@ktibow/iconset-material-symbols/select';
+  import iconLasso from '@ktibow/iconset-material-symbols/gesture';
+  import iconGrow from '@ktibow/iconset-material-symbols/add';
+  import iconSmooth from '@ktibow/iconset-material-symbols/blur-on';
+  import iconFill from '@ktibow/iconset-material-symbols/format-color-fill';
+  import iconInvert from '@ktibow/iconset-material-symbols/invert-colors';
+  import iconDeselect from '@ktibow/iconset-material-symbols/deselect';
   import { appState, DEFAULTS } from '../lib/stores.svelte.js';
   import { splitActiveByPlane, createTenonJoint } from '../lib/three/manifold.js';
-  import { exportPiece, exportAll } from '../lib/three/export.js';
   import { history } from '../lib/history.svelte.js';
   import type { ThreeEngine } from '../lib/three/engine.js';
 
-  let { engine, viewportRef }: { engine: ThreeEngine | null; viewportRef: { openFileDialog: () => void } | null } =
-    $props();
+  let { engine }: { engine: ThreeEngine | null } = $props();
 
   type SliderKey = keyof typeof DEFAULTS;
 
@@ -65,34 +74,6 @@
       op === 'clear' ? 'Selección limpiada' : `${op}: ${n.toLocaleString('es')} caras`;
   }
 
-  async function exportActive() {
-    if (!engine) return;
-    const id = engine.activePieceId ?? appState.activePieceId;
-    if (!id) return;
-    try {
-      const filename = exportPiece(engine, id);
-      appState.statusMessage = `Exportado ${filename}`;
-      snackbar(`Exportado ${filename}`, undefined, true);
-    } catch (err) {
-      snackbar(`Exportación fallida: ${err instanceof Error ? err.message : err}`, undefined, true);
-    }
-  }
-
-  async function exportEverything() {
-    if (!engine || appState.busy) return;
-    appState.busy = true;
-    appState.busyLabel = 'Exportando STL…';
-    try {
-      const names = await exportAll(engine);
-      appState.statusMessage = `Exportadas ${names.length} piezas`;
-      snackbar(`Exportadas ${names.length} piezas`, undefined, true);
-    } catch (err) {
-      snackbar(`Exportación fallida: ${err instanceof Error ? err.message : err}`, undefined, true);
-    } finally {
-      appState.busy = false;
-      appState.busyLabel = '';
-    }
-  }
   async function createJoint() {
     if (!engine || appState.busy) return;
     history.checkpoint(engine);
@@ -145,61 +126,44 @@
 
 <Card variant="elevated">
   <div class="panel">
-    <div class="row title">Visor 3D</div>
-
-    <div class="row">
-      <Button variant="filled" onclick={() => viewportRef?.openFileDialog()}>Subir modelo</Button>
-      <Button
-        variant="outlined"
-        disabled={appState.pieces.length === 0}
-        onclick={() => {
-          const mesh = engine?.getActiveMesh();
-          if (mesh && engine) engine.fitCameraToObject(mesh);
-        }}
-      >
-        Encuadrar
-      </Button>
-    </div>
-
     <div class="row label">Transformar</div>
     <ConnectedButtons>
       <Button
         variant="tonal"
         square
         label
+        title="Mover"
+        aria-label="Mover"
         onclick={() => setMode(appState.transformMode === 'translate' ? null : 'translate')}
       >
         <input type="checkbox" checked={appState.transformMode === 'translate'} readonly tabindex="-1" />
-        Mover
+        <Icon icon={iconMove} />
       </Button>
       <Button
         variant="tonal"
         square
         label
+        title="Rotar"
+        aria-label="Rotar"
         onclick={() => setMode(appState.transformMode === 'rotate' ? null : 'rotate')}
       >
         <input type="checkbox" checked={appState.transformMode === 'rotate'} readonly tabindex="-1" />
-        Rotar
+        <Icon icon={iconRotate} />
       </Button>
       <Button
         variant="tonal"
         square
         label
+        title="Escala"
+        aria-label="Escala"
         onclick={() => setMode(appState.transformMode === 'scale' ? null : 'scale')}
       >
         <input type="checkbox" checked={appState.transformMode === 'scale'} readonly tabindex="-1" />
-        Escala
+        <Icon icon={iconScale} />
       </Button>
     </ConnectedButtons>
 
     <div class="row">
-      <Button
-        variant="text"
-        disabled={appState.pieces.length === 0}
-        onclick={() => engine?.centerPivot()}
-      >
-        Centrar pívot
-      </Button>
       <Button
         variant="text"
         disabled={appState.pieces.length === 0}
@@ -214,47 +178,80 @@
 
     <div class="row label">Selección ({appState.selectedCount.toLocaleString('es')} caras)</div>
     <ConnectedButtons>
-      <Button variant="outlined" square label onclick={() => setSelMode('brush')}>
+      <Button variant="outlined" square label title="Pincel" aria-label="Pincel" onclick={() => setSelMode('brush')}>
         <input
           type="checkbox"
           checked={appState.selectionMode === 'brush'}
           readonly
           tabindex="-1"
         />
-        Pincel
+        <Icon icon={iconBrush} />
       </Button>
-      <Button variant="outlined" square label onclick={() => setSelMode('region')}>
+      <Button variant="outlined" square label title="Región" aria-label="Región" onclick={() => setSelMode('region')}>
         <input
           type="checkbox"
           checked={appState.selectionMode === 'region'}
           readonly
           tabindex="-1"
         />
-        Región
+        <Icon icon={iconRegion} />
       </Button>
-      <Button variant="outlined" square label onclick={() => setSelMode('lasso')}>
+      <Button variant="outlined" square label title="Lazo" aria-label="Lazo" onclick={() => setSelMode('lasso')}>
         <input type="checkbox" checked={appState.selectionMode === 'lasso'} readonly tabindex="-1" />
-        Lazo
+        <Icon icon={iconLasso} />
       </Button>
     </ConnectedButtons>
 
     <div class="row">
-      <Button variant="tonal" disabled={appState.selectedCount === 0} onclick={() => selOp('grow')}>
-        Crear
+      <Button
+        variant="tonal"
+        iconType="full"
+        title="Crear: expandir selección"
+        aria-label="Crear: expandir selección"
+        disabled={appState.selectedCount === 0}
+        onclick={() => selOp('grow')}
+      >
+        <Icon icon={iconGrow} />
       </Button>
-      <Button variant="tonal" disabled={appState.selectedCount === 0} onclick={() => selOp('smooth')}>
-        Suavizar
+      <Button
+        variant="tonal"
+        iconType="full"
+        title="Suavizar bordes"
+        aria-label="Suavizar bordes de la selección"
+        disabled={appState.selectedCount === 0}
+        onclick={() => selOp('smooth')}
+      >
+        <Icon icon={iconSmooth} />
       </Button>
-      <Button variant="tonal" disabled={appState.selectedCount === 0} onclick={() => selOp('fill')}>
-        Rellenar
+      <Button
+        variant="tonal"
+        iconType="full"
+        title="Rellenar huecos"
+        aria-label="Rellenar huecos de la selección"
+        disabled={appState.selectedCount === 0}
+        onclick={() => selOp('fill')}
+      >
+        <Icon icon={iconFill} />
       </Button>
-    </div>
-    <div class="row">
-      <Button variant="text" disabled={appState.selectedCount === 0} onclick={() => selOp('invert')}>
-        Invertir
+      <Button
+        variant="text"
+        iconType="full"
+        title="Invertir selección"
+        aria-label="Invertir selección"
+        disabled={appState.selectedCount === 0}
+        onclick={() => selOp('invert')}
+      >
+        <Icon icon={iconInvert} />
       </Button>
-      <Button variant="text" disabled={appState.selectedCount === 0} onclick={() => selOp('clear')}>
-        Limpiar sel.
+      <Button
+        variant="text"
+        iconType="full"
+        title="Limpiar selección"
+        aria-label="Limpiar selección"
+        disabled={appState.selectedCount === 0}
+        onclick={() => selOp('clear')}
+      >
+        <Icon icon={iconDeselect} />
       </Button>
     </div>
 
@@ -400,24 +397,6 @@
       <div class="busy-label">{appState.busyLabel}</div>
     {/if}
 
-    <div class="row label">Exportación STL</div>
-    <div class="row">
-      <Button
-        variant="outlined"
-        disabled={appState.pieces.length === 0 || appState.busy}
-        onclick={() => exportActive()}
-      >
-        Pieza activa
-      </Button>
-      <Button
-        variant="outlined"
-        disabled={appState.pieces.length === 0 || appState.busy}
-        onclick={() => void exportEverything()}
-      >
-        Exportar todo
-      </Button>
-    </div>
-
     <div class="status">{appState.statusMessage}</div>
   </div>
 </Card>
@@ -437,10 +416,6 @@
     gap: 0.5rem;
     flex-wrap: wrap;
     align-items: center;
-  }
-  .title {
-    font-weight: 600;
-    font-size: 1.05rem;
   }
   .label {
     font-size: 0.8rem;

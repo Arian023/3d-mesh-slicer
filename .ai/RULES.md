@@ -98,6 +98,19 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   (17348 quads → 34696 tris, 104088 → 17350 vértices, `Manifold NoError`,
   vol 202001, corte Y por centro → 17748 + 20370 tris).
 
+## UI: iconos (regla)
+
+- Solo iconos estándar de Material Design 3 vía
+  `@ktibow/iconset-material-symbols` (nombres kebab: `move`, `rotate-right`,
+  `expand`, `brush`, `gesture` ≈ lazo, `upload`, `fit-screen`, `download`,
+  `output`, `restart-alt`, …). Verificar existencia en
+  `node_modules/@ktibow/iconset-material-symbols/<nombre>.js` antes de importar:
+  no todo existe (`lasso`, `clear`, `export` NO existen; usar `gesture`,
+  `deselect`, `output`).
+- Prohibidos emojis y SVG custom en la UI. Excepción: `shadcn.io/icons`
+  (material-symbols) o packs similares solo si el icono M3 no existe.
+- Los botones solo-icono llevan siempre `title` + `aria-label` en español.
+
 ## UI: panel lateral y sliders
 
 - El `ListItem` de m3-svelte pone `display: contents` en leading/trailing y el

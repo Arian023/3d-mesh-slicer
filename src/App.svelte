@@ -1,13 +1,19 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Snackbar, LinearProgress, Button, Icon } from 'm3-svelte';
+  import { Snackbar, LinearProgress, Button, Icon, snackbar } from 'm3-svelte';
   import iconUndo from '@ktibow/iconset-material-symbols/undo';
   import iconRedo from '@ktibow/iconset-material-symbols/redo';
+  import iconUpload from '@ktibow/iconset-material-symbols/upload';
+  import iconFit from '@ktibow/iconset-material-symbols/fit-screen';
+  import iconCenter from '@ktibow/iconset-material-symbols/filter-center-focus';
+  import iconExportActive from '@ktibow/iconset-material-symbols/download';
+  import iconExportAll from '@ktibow/iconset-material-symbols/output';
   import Viewport3D from './components/Viewport3D.svelte';
   import ControlPanel from './components/ControlPanel.svelte';
   import PieceList from './components/PieceList.svelte';
   import { appState } from './lib/stores.svelte.js';
   import { history } from './lib/history.svelte.js';
+  import { exportPiece, exportAll } from './lib/three/export.js';
   import type { ThreeEngine } from './lib/three/engine.js';
 
   let engine = $state<ThreeEngine | null>(null);
@@ -64,6 +70,44 @@
     appState.statusMessage = 'Rehecho';
   }
 
+  function frameActive() {
+    const mesh = engine?.getActiveMesh();
+    if (mesh && engine) engine.fitCameraToObject(mesh);
+  }
+
+  function centerPivot() {
+    engine?.centerPivot();
+  }
+
+  async function exportActive() {
+    if (!engine) return;
+    const id = engine.activePieceId ?? appState.activePieceId;
+    if (!id) return;
+    try {
+      const filename = exportPiece(engine, id);
+      appState.statusMessage = `Exportado ${filename}`;
+      snackbar(`Exportado ${filename}`, undefined, true);
+    } catch (err) {
+      snackbar(`Exportación fallida: ${err instanceof Error ? err.message : err}`, undefined, true);
+    }
+  }
+
+  async function exportEverything() {
+    if (!engine || appState.busy) return;
+    appState.busy = true;
+    appState.busyLabel = 'Exportando STL…';
+    try {
+      const names = await exportAll(engine);
+      appState.statusMessage = `Exportadas ${names.length} piezas`;
+      snackbar(`Exportadas ${names.length} piezas`, undefined, true);
+    } catch (err) {
+      snackbar(`Exportación fallida: ${err instanceof Error ? err.message : err}`, undefined, true);
+    } finally {
+      appState.busy = false;
+      appState.busyLabel = '';
+    }
+  }
+
   onMount(() => {
     try {
       const saved = Number(localStorage.getItem('mesh-slicer:side-width'));
@@ -107,12 +151,64 @@
         <div class="subtitle">Corte y encastre para impresión 3D · STL · 3MF · OBJ</div>
       </div>
     </div>
+    <div class="top-actions left">
+      <Button
+        variant="filled"
+        iconType="full"
+        title="Subir modelo (.stl, .3mf, .obj)"
+        aria-label="Subir modelo"
+        onclick={() => viewportRef?.openFileDialog()}
+      >
+        <Icon icon={iconUpload} />
+      </Button>
+      <Button
+        variant="text"
+        iconType="full"
+        title="Encuadrar pieza activa"
+        aria-label="Encuadrar pieza activa"
+        disabled={appState.pieces.length === 0}
+        onclick={frameActive}
+      >
+        <Icon icon={iconFit} />
+      </Button>
+      <Button
+        variant="text"
+        iconType="full"
+        title="Centrar pívot"
+        aria-label="Centrar pívot"
+        disabled={appState.pieces.length === 0}
+        onclick={centerPivot}
+      >
+        <Icon icon={iconCenter} />
+      </Button>
+    </div>
     <div class="top-actions">
-      <Button variant="text" iconType="full" disabled={!history.canUndo} onclick={undo}>
+      <Button variant="text" iconType="full" title="Deshacer" aria-label="Deshacer" disabled={!history.canUndo} onclick={undo}>
         <Icon icon={iconUndo} />
       </Button>
-      <Button variant="text" iconType="full" disabled={!history.canRedo} onclick={redo}>
+      <Button variant="text" iconType="full" title="Rehacer" aria-label="Rehacer" disabled={!history.canRedo} onclick={redo}>
         <Icon icon={iconRedo} />
+      </Button>
+      <span class="divider" role="separator"></span>
+      <Button
+        variant="text"
+        iconType="full"
+        title="Exportar pieza activa (.stl)"
+        aria-label="Exportar pieza activa"
+        disabled={appState.pieces.length === 0 || appState.busy}
+        onclick={() => exportActive()}
+      >
+        <Icon icon={iconExportActive} />
+      </Button>
+      <Button
+        variant="text"
+        iconType="full"
+        title="Exportar todas las piezas (.stl)"
+        aria-label="Exportar todas las piezas"
+        disabled={appState.pieces.length === 0 || appState.busy}
+        onclick={() => void exportEverything()}
+      >
+        <Icon icon={iconExportAll} />
       </Button>
     </div>
     <div class="topstatus">{appState.statusMessage}</div>
@@ -148,7 +244,7 @@
       <span class="grip"></span>
     </div>
     <aside class="side-col">
-      <ControlPanel {engine} {viewportRef} />
+      <ControlPanel {engine} />
       <PieceList {engine} />
     </aside>
   </main>
@@ -198,11 +294,30 @@
     display: flex;
     gap: 0.1rem;
     margin-left: auto;
+    flex-shrink: 0;
+    align-items: center;
+  }
+  .top-actions.left {
+    margin-left: 0;
+  }
+  .brand {
+    flex-shrink: 0;
+  }
+  .divider {
+    width: 1px;
+    align-self: stretch;
+    margin: 0.35rem 0.25rem;
+    background: var(--m3c-outline-variant);
   }
   .topstatus {
     font-size: 0.85rem;
     opacity: 0.8;
     text-align: right;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 0 1 auto;
   }
   .busy {
     max-width: 560px;
@@ -266,6 +381,16 @@
     .side-col {
       width: auto;
       max-height: none;
+    }
+  }
+  @media (max-width: 1100px) {
+    .topstatus {
+      display: none;
+    }
+  }
+  @media (max-width: 700px) {
+    .subtitle {
+      display: none;
     }
   }
 </style>
