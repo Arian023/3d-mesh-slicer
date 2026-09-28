@@ -86,6 +86,18 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   como devDependency **temporal** (añadir → test → `pnpm remove`); el parser solo
   usa `getElementsByTagName`/`childNodes`/`getAttribute` para ser compatible.
 
+## Formatos: OBJ además de STL/3MF (`engine.loadOBJBuffer`)
+
+- `OBJLoader.parse(texto)` triangula quads/ngons pero devuelve sopa **no
+  indexada** con normal/uv por cara: soldadura obligatoria
+  (`deleteAttribute normal/uv` → `mergeVertices(1e-4)`), igual que STL.
+- Materiales `.mtl` y texturas (`.jpg`) **ignorados** (MVP, como 3MF): el
+  diálogo/drag solo necesita el `.obj`; para impresión solo importa la geometría.
+- Una pieza por malla del grupo (`o`/`g` → un `Mesh` hijo); con una sola malla
+  la pieza conserva el nombre del archivo. Evidencia: estatua free3d
+  (17348 quads → 34696 tris, 104088 → 17350 vértices, `Manifold NoError`,
+  vol 202001, corte Y por centro → 17748 + 20370 tris).
+
 ## Flujo de trabajo del repo
 
 - Commits **conventional por fase**: `feat(faseN): …`, `fix: …`, `chore: …`, `docs: …`.

@@ -19,7 +19,7 @@ class AppState {
   transformMode: TransformMode = $state(null);
   isDraggingFile = $state(false);
   isLoadingModel = $state(false);
-  statusMessage = $state('Arrastra un .stl/.3mf o usa Subir modelo');
+  statusMessage = $state('Arrastra un .stl/.3mf/.obj o usa Subir modelo');
   busy = $state(false);
   busyLabel = $state('');
 

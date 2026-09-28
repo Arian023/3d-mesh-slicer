@@ -125,7 +125,7 @@ export async function splitActiveByPlane(
   const geoA = manifoldToGeometry(plus);
   const geoB = manifoldToGeometry(minus);
 
-  const baseName = srcPiece?.name.replace(/\.stl$/i, '') ?? 'pieza';
+  const baseName = srcPiece?.name.replace(/\.(stl|3mf|obj)$/i, '') ?? 'pieza';
   const colorA = srcPiece?.color ?? '#6750a4';
   const colorB = '#006a6a';
 
@@ -332,7 +332,7 @@ export async function createTenonJoint(
   const pocketGeo = manifoldToGeometry(pocket);
   const pinGeo = manifoldToGeometry(pinM);
 
-  const baseName = srcPiece?.name.replace(/\.stl$/i, '') ?? 'pieza';
+  const baseName = srcPiece?.name.replace(/\.(stl|3mf|obj)$/i, '') ?? 'pieza';
   const color = srcPiece?.color ?? '#6750a4';
   engine.removePiece(srcPiece?.id ?? engine.activePieceId!);
   const pocketPiece = await engine.addGeometry(pocketGeo, `${baseName} ◇ hembra`, color);

@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { TransformMode } from '../stores.svelte.js';
 import { SelectionManager, patchBVH } from './selection.js';
@@ -197,14 +198,14 @@ export class ThreeEngine {
 
   async loadSTLFile(file: File): Promise<Piece | null> {
     if (!/\.stl$/i.test(file.name)) {
-      this.events.onStatus('Solo se admiten archivos .stl y .3mf');
+      this.events.onStatus('Solo se admiten archivos .stl, .3mf y .obj');
       return null;
     }
     const buffer = await file.arrayBuffer();
     return this.loadSTLBuffer(buffer, file.name);
   }
 
-  /** Despacha por extensión: .stl → una pieza; .3mf → una pieza por objeto. */
+  /** Despacha por extensión: .stl → una pieza; .3mf → una pieza por objeto; .obj → una pieza por malla. */
   async loadModelFile(file: File): Promise<Piece[]> {
     if (/\.stl$/i.test(file.name)) {
       const p = await this.loadSTLBuffer(await file.arrayBuffer(), file.name);
@@ -213,7 +214,10 @@ export class ThreeEngine {
     if (/\.3mf$/i.test(file.name)) {
       return this.load3MFBuffer(await file.arrayBuffer(), file.name);
     }
-    this.events.onStatus('Solo se admiten archivos .stl y .3mf');
+    if (/\.obj$/i.test(file.name)) {
+      return this.loadOBJBuffer(await file.text(), file.name);
+    }
+    this.events.onStatus('Solo se admiten archivos .stl, .3mf y .obj');
     return [];
   }
 
@@ -245,6 +249,74 @@ export class ThreeEngine {
     );
     this.events.onStatus(
       `${fileName}: ${created.length} pieza(s), ${totalTris.toLocaleString('es')} triángulos`,
+    );
+    return created;
+  }
+
+  /**
+   * Carga un OBJ (texto): cada malla del grupo se convierte en una pieza
+   * centrada. Los materiales (.mtl) y texturas se ignoran (MVP, como en 3MF):
+   * para impresión 3D solo importa la geometría, que se suelda igual que STL.
+   */
+  async loadOBJBuffer(text: string, fileName: string): Promise<Piece[]> {
+    const base = fileName.replace(/\.obj$/i, '');
+    let group: THREE.Group;
+    try {
+      group = new OBJLoader().parse(text);
+    } catch (err) {
+      this.events.onStatus(`OBJ inválido: ${err instanceof Error ? err.message : err}`);
+      return [];
+    }
+    group.updateMatrixWorld(true);
+    const baked: Array<{ geometry: THREE.BufferGeometry; name: string }> = [];
+    group.traverse((child) => {
+      if (!(child as THREE.Mesh).isMesh) return;
+      const mesh = child as THREE.Mesh<THREE.BufferGeometry>;
+      const geo = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+      // OBJLoader triangula (quads/ngons → tris) pero devuelve sopa no
+      // indexada con normal/uv por cara: soldadura posicional obligatoria.
+      geo.deleteAttribute('normal');
+      geo.deleteAttribute('uv');
+      geo.deleteAttribute('color');
+      const nonIndexed = geo.index ? geo.toNonIndexed() : geo;
+      const welded = mergeVertices(nonIndexed, 1e-4);
+      if (geo !== nonIndexed) geo.dispose();
+      if (nonIndexed !== welded) nonIndexed.dispose();
+      const posCount = welded.attributes.position?.count ?? 0;
+      if (posCount < 9) {
+        welded.dispose();
+        return;
+      }
+      baked.push({ geometry: welded, name: mesh.name || base });
+    });
+    if (baked.length === 0) {
+      this.events.onStatus('OBJ sin geometría válida.');
+      return [];
+    }
+    // Un solo objeto → una pieza con el nombre del archivo; varios →
+    // una pieza por malla (igual que 3MF: una pieza por objeto).
+    let geomsToAdd: Array<{ geometry: THREE.BufferGeometry; name: string }>;
+    if (baked.length === 1) {
+      geomsToAdd = [{ geometry: baked[0].geometry, name: fileName }];
+    } else {
+      geomsToAdd = baked.map((b, i) => ({
+        geometry: b.geometry,
+        name: b.name && b.name !== base ? `${base} · ${b.name}` : `${base} · parte ${i + 1}`,
+      }));
+    }
+    const created: Piece[] = [];
+    for (const g of geomsToAdd) {
+      pieceCounter += 1;
+      const color = PALETTE[(pieceCounter - 1) % PALETTE.length];
+      created.push(await this.addGeometry(g.geometry, g.name, color, { center: true }));
+    }
+    const totalTris = created.reduce(
+      (n, p) => n + Math.round(p.mesh.geometry.attributes.position.count / 3),
+      0,
+    );
+    this.fitCameraToObject(created[created.length - 1].mesh);
+    this.events.onStatus(
+      `${fileName}: ${created.length} pieza(s), ${totalTris.toLocaleString('es')} triángulos (materiales .mtl ignorados)`,
     );
     return created;
   }

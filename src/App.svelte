@@ -48,7 +48,7 @@
       <span class="dot"></span>
       <div>
         <div class="title">3D Mesh Slicer</div>
-        <div class="subtitle">Corte y encastre para impresión 3D · STL</div>
+        <div class="subtitle">Corte y encastre para impresión 3D · STL · 3MF · OBJ</div>
       </div>
     </div>
     <div class="top-actions">

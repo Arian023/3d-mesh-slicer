@@ -214,12 +214,12 @@
 >
   <canvas class="lasso-layer" bind:this={lassoCanvas}></canvas>
   {#if appState.isDraggingFile}
-    <div class="drop-hint">Suelta el .stl o .3mf aquí</div>
+    <div class="drop-hint">Suelta el .stl, .3mf o .obj aquí</div>
   {/if}
   {#if appState.pieces.length === 0 && !appState.isDraggingFile}
     <div class="empty-hint">
       <p><strong>Sin modelo</strong></p>
-      <p>Arrastra un .stl o .3mf, o pulsa “Subir modelo”.</p>
+      <p>Arrastra un .stl, .3mf o .obj, o pulsa “Subir modelo”.</p>
     </div>
   {/if}
   {#if appState.selectionMode}
@@ -237,7 +237,7 @@
 <input
   bind:this={fileInput}
   type="file"
-  accept=".stl,.3mf"
+  accept=".stl,.3mf,.obj"
   multiple
   hidden
   onchange={(e) => {

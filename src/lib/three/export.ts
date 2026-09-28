@@ -20,7 +20,7 @@ function saveDataView(data: DataView, filename: string) {
 }
 
 function safeName(name: string): string {
-  const base = name.replace(/\.stl$/i, '').replace(/[\\/:*?"<>|]/g, '_').trim() || 'pieza';
+  const base = name.replace(/\.(stl|3mf|obj)$/i, '').replace(/[\\/:*?"<>|]/g, '_').trim() || 'pieza';
   return `${base}.stl`;
 }
 
