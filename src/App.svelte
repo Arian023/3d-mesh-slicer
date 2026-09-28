@@ -292,17 +292,19 @@
         aria-label="Historial de acciones"
       >
         <option value="current">{appState.statusMessage}</option>
-        {#if history.undoStack.length > 0}
-          <optgroup label="Deshacer hasta">
-            {#each [...history.undoStack].map((e, i) => ({ e, i })).reverse() as { e, i } (i)}
-              <option value="u:{i}">Deshacer: {e.label}</option>
-            {/each}
-          </optgroup>
-        {/if}
+        <!-- Rehacer antes que Deshacer: coincide con la línea de tiempo
+          (futuro disponible → presente → pasado). -->
         {#if history.redoStack.length > 0}
           <optgroup label="Rehacer hasta">
             {#each [...history.redoStack].map((e, i) => ({ e, i })).reverse() as { e, i } (i)}
               <option value="r:{i}">Rehacer: {e.label}</option>
+            {/each}
+          </optgroup>
+        {/if}
+        {#if history.undoStack.length > 0}
+          <optgroup label="Deshacer hasta">
+            {#each [...history.undoStack].map((e, i) => ({ e, i })).reverse() as { e, i } (i)}
+              <option value="u:{i}">Deshacer: {e.label}</option>
             {/each}
           </optgroup>
         {/if}
