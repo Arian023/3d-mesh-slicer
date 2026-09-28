@@ -41,6 +41,9 @@ class AppState {
   planeOffset = $state(0);
   clearance = $state(0.2);
   reliefDepth = $state(2);
+  // Profundidad del corte por región («Aplicar corte», Fase 10) y sentido.
+  cutDepth = $state(2);
+  invertSide = $state(false);
   // «Junta»: pasadas de Suavizar por clic (Fase 7).
   smoothIterations = $state(1);
 
@@ -65,5 +68,6 @@ export const DEFAULTS = {
   planeOffset: 0,
   clearance: 0.2,
   reliefDepth: 2,
+  cutDepth: 2,
   smoothIterations: 1,
 } as const;

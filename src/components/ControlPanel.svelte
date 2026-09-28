@@ -32,6 +32,7 @@
     splitActiveByPlane,
     createTenonJoint,
     separatePieces,
+    splitBySelection,
   } from "../lib/three/manifold.js";
   import { history } from "../lib/history.svelte.js";
   import type { ThreeEngine } from "../lib/three/engine.js";
@@ -104,6 +105,38 @@
       const msg = err instanceof Error ? err.message : String(err);
       appState.statusMessage = `Encastre fallido: ${msg}`;
       snackbar(`Encastre fallido: ${msg}`, undefined, true);
+    } finally {
+      appState.busy = false;
+      appState.busyLabel = "";
+    }
+  }
+
+  async function applyCut() {
+    if (!engine || appState.busy) return;
+    history.checkpoint(engine, "Aplicar corte");
+    appState.busy = true;
+    appState.busyLabel = "Midiendo la región…";
+    try {
+      const res = await splitBySelection(
+        engine,
+        appState.cutDepth,
+        appState.clearance,
+        appState.invertSide,
+        (label) => (appState.busyLabel = label),
+      );
+      appState.statusMessage =
+        `Corte aplicado: ${res.cutName} (${res.trisCut.toLocaleString("es")} tris, ` +
+        `${res.volumeCut.toFixed(1)} mm³) + ${res.bodyName} ` +
+        `(${res.trisBody.toLocaleString("es")} tris). Área ${res.area.toFixed(1)} mm².`;
+      snackbar(
+        "Corte aplicado: la zona pintada es una pieza nueva",
+        undefined,
+        true,
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      appState.statusMessage = `Corte fallido: ${msg}`;
+      snackbar(`Corte fallido: ${msg}`, undefined, true);
     } finally {
       appState.busy = false;
       appState.busyLabel = "";
@@ -419,6 +452,21 @@
       </div>
     {:else}
       <div class="body" data-tour="cut">
+        <p class="hint">
+          «Holgura» es el juego de la pieza desmontable: sirve tanto para
+          «Aplicar corte» como para el encastre.
+        </p>
+        <SliderRow
+          label="Holgura"
+          bind:value={appState.clearance}
+          min={0}
+          max={0.5}
+          step={0.05}
+          defaultValue={DEFAULTS.clearance}
+          format={(n) => `${n.toFixed(2)} mm`}
+          onreset={() => resetSlider("clearance")}
+        />
+
         <div class="row label">Corte por plano</div>
         <ConnectedButtons>
           <Button variant="outlined" square label>
@@ -459,24 +507,61 @@
           format={(n) => `${n.toFixed(1)} mm`}
           onreset={() => resetSlider("planeOffset")}
         />
+        <div class="row">
+          <Button
+            variant="filled"
+            disabled={appState.pieces.length === 0 || appState.busy}
+            onclick={() => void cutByPlane()}
+          >
+            {appState.busy ? "Cortando…" : "Cortar por plano"}
+          </Button>
+        </div>
+
+        <div class="row label">Aplicar corte sobre la selección</div>
+        <p class="hint">
+          La zona que pintes se desprende como pieza nueva, con la profundidad
+          que elijas, y el cuerpo se queda con el hueco. Pinta primero en la
+          pestaña <strong>Seleccionar</strong>.
+        </p>
+        <SliderRow
+          label="Profundidad"
+          bind:value={appState.cutDepth}
+          min={0.5}
+          max={20}
+          step={0.5}
+          defaultValue={DEFAULTS.cutDepth}
+          format={(n) => `${n.toFixed(1)} mm`}
+          onreset={() => resetSlider("cutDepth")}
+        />
+        <div class="row">
+          <Button
+            variant="filled"
+            disabled={appState.pieces.length === 0 ||
+              appState.busy ||
+              appState.selectedCount === 0}
+            title="Desprender la zona pintada como pieza independiente"
+            onclick={() => void applyCut()}
+          >
+            Aplicar corte
+          </Button>
+          <Button
+            variant={appState.invertSide ? "tonal" : "outlined"}
+            title="Cambia qué pieza conserva el nombre y el color originales"
+            aria-pressed={appState.invertSide}
+            onclick={() => (appState.invertSide = !appState.invertSide)}
+          >
+            Invertir lado
+          </Button>
+        </div>
 
         <div class="row label">Encastre macho-hembra</div>
         <p class="hint">
-          Necesitas una selección: ve a la pestaña <strong>Seleccionar</strong> y
-          marca la zona del encastre.
+          Marca en <strong>Seleccionar</strong> la zona donde quieres el encastre.
+          A diferencia de «Aplicar corte», aquí el trozo se queda pegado a la pieza
+          y hace de espiga.
         </p>
         <SliderRow
-          label="Holgura"
-          bind:value={appState.clearance}
-          min={0}
-          max={0.5}
-          step={0.05}
-          defaultValue={DEFAULTS.clearance}
-          format={(n) => `${n.toFixed(2)} mm`}
-          onreset={() => resetSlider("clearance")}
-        />
-        <SliderRow
-          label="Relieve"
+          label="Relieve del encastre"
           bind:value={appState.reliefDepth}
           min={0}
           max={10}
@@ -487,13 +572,6 @@
         />
 
         <div class="row">
-          <Button
-            variant="filled"
-            disabled={appState.pieces.length === 0 || appState.busy}
-            onclick={() => void cutByPlane()}
-          >
-            {appState.busy ? "Cortando…" : "Cortar por plano"}
-          </Button>
           <Button
             variant="tonal"
             disabled={appState.pieces.length === 0 ||

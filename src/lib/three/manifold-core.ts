@@ -1,0 +1,357 @@
+// Geometría pura para las operaciones CSG: conversión three <-> Manifold,
+// construcción de sólidos extruidos desde caras seleccionadas y expansión
+// radial para la holgura.
+//
+// Separado de `manifold.ts` a propósito: aquí NO se carga el WASM ni se toca
+// el `engine`, así que este módulo se puede importar y verificar headless en
+// Node (`scripts/verify-*.mjs`). `manifold.ts` aporta el arranque del WASM y
+// la API pública que opera sobre el motor.
+
+import * as THREE from "three";
+import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
+import type { ManifoldToplevel } from "manifold-3d";
+
+/** Cualquier instancia de Manifold (evita repetir el tipo gigante). */
+export type Manifold = InstanceType<ManifoldToplevel["Manifold"]>;
+export type ManifoldModule = ManifoldToplevel;
+
+/** Geometría con la transformación de mundo aplicada (operar en coords. mundo). */
+export function bakedWorldGeometry(mesh: THREE.Mesh): THREE.BufferGeometry {
+  const geo = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+  const nonIndexed = geo.index ? geo.toNonIndexed() : geo;
+  // Fusión puramente posicional (sin normal/uv) + soldadura manifold.
+  nonIndexed.deleteAttribute("normal");
+  nonIndexed.deleteAttribute("uv");
+  nonIndexed.deleteAttribute("color");
+  const indexed = mergeVertices(nonIndexed, 1e-4);
+  indexed.computeVertexNormals();
+  return indexed;
+}
+
+export function geometryToManifold(
+  mod: ManifoldModule,
+  geo: THREE.BufferGeometry,
+): Manifold {
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const vertProperties = new Float32Array(pos.array as ArrayLike<number>);
+  let triVerts: Uint32Array;
+  if (geo.index) {
+    triVerts = new Uint32Array(geo.index.array as ArrayLike<number>);
+  } else {
+    const n = pos.count;
+    triVerts = new Uint32Array(n);
+    for (let i = 0; i < n; i++) triVerts[i] = i;
+  }
+  const mesh = new mod.Mesh({ numProp: 3, vertProperties, triVerts });
+  // Soldadura best-effort de aristas abiertas dentro de la tolerancia.
+  mesh.merge();
+  let m: Manifold;
+  try {
+    m = mod.Manifold.ofMesh(mesh);
+  } catch {
+    throw new Error(
+      "La malla no es estanca (non-manifold). Prueba con otro modelo.",
+    );
+  }
+  if (m.status() !== "NoError") {
+    throw new Error(
+      `La malla no es válida (${m.status()}). Prueba con otro modelo.`,
+    );
+  }
+  return m;
+}
+
+export function manifoldToGeometry(m: Manifold): THREE.BufferGeometry {
+  const out = m.getMesh();
+  const count = out.vertProperties.length / out.numProp;
+  const positions = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    positions[i * 3] = out.vertProperties[i * out.numProp];
+    positions[i * 3 + 1] = out.vertProperties[i * out.numProp + 1];
+    positions[i * 3 + 2] = out.vertProperties[i * out.numProp + 2];
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geo.setIndex(new THREE.BufferAttribute(new Uint32Array(out.triVerts), 1));
+  geo.computeVertexNormals();
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+export interface PinSoup {
+  positions: Float32Array;
+  centroid: THREE.Vector3;
+  normal: THREE.Vector3;
+  /** Área de la superficie proyectada (suma de áreas de las caras). */
+  area: number;
+}
+
+/**
+ * Construye un sólido "pin" extruyendo las caras seleccionadas a lo largo de
+ * su normal media: tapa inferior a -depthIn (invertida) + tapa superior a
+ * +depthOut + paredes laterales en las aristas de borde. Coordenadas de mundo.
+ *
+ * `depthOut` es el pequeño *sobresaliente* exterior que hace que el corte del
+ * booleano salga limpio en lugar de dejar caras coplanares; `depthIn` es la
+ * profundidad real dentro del material.
+ */
+export function buildPinSoup(
+  geo: THREE.BufferGeometry,
+  faces: Set<number>,
+  matrix: THREE.Matrix4,
+  depthOut: number,
+  depthIn: number,
+): PinSoup {
+  const index = geo.index;
+  if (!index) throw new Error("La geometría no está indexada.");
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+
+  const AB = new THREE.Vector3(),
+    AC = new THREE.Vector3(),
+    N = new THREE.Vector3();
+  const avgN = new THREE.Vector3();
+  const centroid = new THREE.Vector3();
+  let areaTotal = 0;
+
+  const w = (i: number, out: THREE.Vector3) =>
+    out.fromBufferAttribute(pos, i).applyMatrix4(matrix);
+
+  // Primera pasada: normal media (ponderada por área) y centroide.
+  const tris: Array<[THREE.Vector3, THREE.Vector3, THREE.Vector3]> = [];
+  for (const f of faces) {
+    const a = w(index.getX(f * 3), new THREE.Vector3());
+    const b = w(index.getX(f * 3 + 1), new THREE.Vector3());
+    const c = w(index.getX(f * 3 + 2), new THREE.Vector3());
+    tris.push([a, b, c]);
+    AB.subVectors(b, a);
+    AC.subVectors(c, a);
+    N.crossVectors(AB, AC);
+    const area = N.length() / 2;
+    if (area > 1e-12) {
+      N.divideScalar(N.length());
+      avgN.addScaledVector(N, area);
+      centroid
+        .addScaledVector(a, area)
+        .addScaledVector(b, area)
+        .addScaledVector(c, area);
+      areaTotal += area * 3;
+    }
+  }
+  if (avgN.lengthSq() < 1e-20)
+    throw new Error("La selección no define una superficie válida.");
+  avgN.normalize();
+  centroid.divideScalar(Math.max(areaTotal, 1e-12));
+
+  // Aristas dirigidas de la selección para detectar el borde.
+  const edgeCount = new Map<string, number>();
+  const key = (u: number, v: number) => `${Math.min(u, v)}_${Math.max(u, v)}`;
+  const faceVerts: Array<[number, number, number]> = [];
+  for (const f of faces) {
+    const vs: [number, number, number] = [
+      index.getX(f * 3),
+      index.getX(f * 3 + 1),
+      index.getX(f * 3 + 2),
+    ];
+    faceVerts.push(vs);
+    for (const [u, v] of [
+      [vs[0], vs[1]],
+      [vs[1], vs[2]],
+      [vs[2], vs[0]],
+    ] as Array<[number, number]>) {
+      const k = key(u, v);
+      edgeCount.set(k, (edgeCount.get(k) ?? 0) + 1);
+    }
+  }
+
+  const out: number[] = [];
+  const push = (p: THREE.Vector3) => out.push(p.x, p.y, p.z);
+  const top = new THREE.Vector3();
+  const bottom = new THREE.Vector3();
+
+  // Tapas: inferior en -depthIn (invertida, normal -n), superior a +depthOut.
+  for (const [a, b, c] of tris) {
+    bottom.copy(avgN).multiplyScalar(-depthIn);
+    push(a.clone().add(bottom));
+    push(c.clone().add(bottom));
+    push(b.clone().add(bottom));
+    top.copy(avgN).multiplyScalar(depthOut);
+    push(a.clone().add(top));
+    push(b.clone().add(top));
+    push(c.clone().add(top));
+  }
+
+  // Paredes en aristas de borde (las que pertenecen a una sola cara).
+  const pa = new THREE.Vector3(),
+    pb = new THREE.Vector3();
+  for (const [ai, bi, ci] of faceVerts) {
+    const loop: Array<[number, number]> = [
+      [ai, bi],
+      [bi, ci],
+      [ci, ai],
+    ];
+    for (const [u, v] of loop) {
+      if ((edgeCount.get(key(u, v)) ?? 0) !== 1) continue;
+      w(u, pa);
+      w(v, pb);
+      const ua = pa.clone().addScaledVector(avgN, -depthIn);
+      const va = pb.clone().addScaledVector(avgN, -depthIn);
+      const ub = pa.clone().addScaledVector(avgN, depthOut);
+      const vb = pb.clone().addScaledVector(avgN, depthOut);
+      push(ua);
+      push(va);
+      push(vb);
+      push(ua);
+      push(vb);
+      push(ub);
+    }
+  }
+
+  return {
+    positions: new Float32Array(out),
+    centroid,
+    normal: avgN,
+    area: areaTotal / 3,
+  };
+}
+
+/** Expande el sólido radialmente (en su plano) para labrar la holgura. */
+export function expandSoupForClearance(
+  soup: PinSoup,
+  clearance: number,
+): Float32Array {
+  if (clearance <= 0) return soup.positions;
+  const { positions, centroid, normal } = soup;
+  const out = new Float32Array(positions);
+  const v = new THREE.Vector3(),
+    radial = new THREE.Vector3();
+  for (let i = 0; i < out.length; i += 3) {
+    v.set(
+      out[i] - centroid.x,
+      out[i + 1] - centroid.y,
+      out[i + 2] - centroid.z,
+    );
+    const along = v.dot(normal);
+    radial.copy(v).addScaledVector(normal, -along);
+    const rl = radial.length();
+    if (rl > 1e-12) {
+      radial.divideScalar(rl);
+      out[i] += radial.x * clearance;
+      out[i + 1] += radial.y * clearance;
+      out[i + 2] += radial.z * clearance;
+    }
+    void along;
+  }
+  return out;
+}
+
+export function soupToManifold(
+  mod: ManifoldModule,
+  soup: Float32Array,
+  errorMessage = "El encastre no forma un sólido válido. Prueba con otra selección.",
+): Manifold {
+  const n = soup.length / 3;
+  const triVerts = new Uint32Array(n);
+  for (let i = 0; i < n; i++) triVerts[i] = i;
+  const mesh = new mod.Mesh({
+    numProp: 3,
+    vertProperties: new Float32Array(soup),
+    triVerts,
+  });
+  mesh.merge();
+  try {
+    return mod.Manifold.ofMesh(mesh);
+  } catch {
+    throw new Error(errorMessage);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Fase 10: «Aplicar corte» — extraer la región seleccionada como pieza.
+// ---------------------------------------------------------------------------
+
+/** Sobresaliente exterior del cortador, relativo al tamaño del modelo. */
+function overshoot(diagonal: number): number {
+  return Math.max(1e-3, diagonal * 1e-4);
+}
+
+export interface ExtractResult {
+  /** La pieza que se desprende: material bajo la región, tamaño exacto. */
+  extracted: Manifold;
+  /** La pieza original menos lo extraído. */
+  remainder: Manifold;
+  /** Área proyectada de la región (mm²). */
+  area: number;
+  /** Volumen esperado del trozo: área × profundidad. */
+  expectedVolume: number;
+}
+
+/**
+ * «Aplicar corte»: la región pintada se extrae como pieza independiente, con
+ * `depth` de material bajo la superficie. El resto de la pieza se queda con un
+ * hueco ligeramente mayor (`clearance`) para que la pieza extraída vuelva a
+ * entrar con juego.
+ *
+ * Detalle geométrico: el cortador sobresale `overshoot()` hacia fuera para que
+ * el booleano no encuentre caras coplanares con la superficie seleccionada
+ * (fuente clásica de fallos en CSG), y la pieza extraída se construye **sin**
+ * holgura para que tenga el tamaño real.
+ */
+export function extractBySelection(
+  mod: ManifoldModule,
+  base: Manifold,
+  geo: THREE.BufferGeometry,
+  faces: Set<number>,
+  matrix: THREE.Matrix4,
+  depth: number,
+  clearance: number,
+): ExtractResult {
+  if (depth <= 0) throw new Error("La profundidad debe ser mayor que 0.");
+  const c = Math.max(clearance, 0);
+
+  bbox.setFromBufferAttribute(geo.attributes.position as THREE.BufferAttribute);
+  bbox.applyMatrix4(matrix);
+  const eps = overshoot(bbox.getSize(sizeTmp).length());
+
+  // Son DOS construcciones distintas y no se pueden reutilizar:
+  // - La pieza extraída mide exactamente `depth` y no lleva holgura: es la
+  //   que se lleva el usuario y tiene que volver a entrar en su hueco.
+  // - El cortador sobresale `eps` hacia fuera (para que el booleano no
+  //   encuentre caras coplanares) y baja `depth + c`, además de expandirse
+  //   radialmente `c`, para dejar juego al encajar.
+  // Usar la misma para las dos hacía que la pieza extraída midiera
+  // `depth + c + eps` y creciera con la holgura.
+  const exact = buildPinSoup(geo, faces, matrix, 0, depth);
+  const extracted = soupToManifold(
+    mod,
+    exact.positions,
+    "La región seleccionada no forma un sólido válido.",
+  );
+  if (extracted.isEmpty()) {
+    throw new Error(
+      "La región seleccionada está vacía: pinta algo antes de cortar.",
+    );
+  }
+
+  const cutterSoup = buildPinSoup(geo, faces, matrix, eps, depth + c);
+  const cutter = soupToManifold(
+    mod,
+    expandSoupForClearance(cutterSoup, c),
+    "No se pudo construir el cortador del corte.",
+  );
+
+  const remainder = base.subtract(cutter);
+  if (remainder.isEmpty()) {
+    throw new Error("El corte vació la pieza: reduce la profundidad.");
+  }
+
+  return {
+    extracted,
+    remainder,
+    area: exact.area,
+    expectedVolume: exact.area * depth,
+  };
+}
+
+const bbox = new THREE.Box3();
+const sizeTmp = new THREE.Vector3();

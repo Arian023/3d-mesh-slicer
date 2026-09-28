@@ -77,6 +77,38 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   nueva que reemplace mallas (corte, encastre, separar piezas), tiene que
   hacer lo mismo o la memoria creerá con cada deshacer/rehacer.
 
+## Estructura de la geometría CSG
+
+- `manifold-core.ts` = geometría ** pura** (conversión three↔Manifold,
+  `buildPinSoup`, `expandSoupForClearance`, `extractBySelection`). NO importa el
+  WASM (`?url`) ni el motor: se puede verificar headless.
+- `manifold.ts` = arranque del WASM + API pública sobre `ThreeEngine`.
+  **No** se puede importar en Node (usa `?url` y arrastra `engine.js`, que usa
+  runes de Svelte). Regla: toda geometría verificable va al core.
+- **«Aplicar corte» construye DOS sólidos y no se pueden reutilizar** (bug real
+  corregido en la Fase 10): la pieza extraída mide exactamente `depth` y sin
+  holgura; el cortador sobresale `eps` hacia fuera y baja `depth + c`,
+  expandido radialmente `c`. Reutilizar una sola construcción hacía que la pieza
+  extraída midiera `depth + c + eps` y **creciera con la holgura**: en un cubo
+  de 20 mm con profundidad 2 la suma extraído+resto daba 8001.385 en vez de 8000. Medido ahora: 800.000 exacto en los tres casos.
+- El `eps` (≈ `diagonal × 1e-4`) existe para que el booleano no encuentre
+  caras coplanares con la superficie seleccionada.
+
+## CDP: dos trampas que hacen mentir los tests
+
+- **Foco perdido → los clics desaparecen en silencio.** Si aparece un target
+  `browser_ui` en `/json/list` (típico `chrome://omnibox-popup`, la barra de
+  direcciones), TODOS los `Input.dispatchMouseEvent` se pierden: el `pointerdown`
+  no llega al DOM, la selección no cambia y el test «pasa» sin haber probado
+  nada. **Comprobar targets no-`page` antes de fiarse de un resultado de clic.**
+- **No asumir que el centro del lienzo está sobre la malla.** El encuadre
+  (`fitCameraToObject`) no centra necesariamente la pieza. Buscar un píxel que
+  impacte de verdad con el raycast del motor, no con coordenadas supuestas.
+- Los scripts de verificación por CDP son **frágiles al orden**: cargar el
+  modelo por `DataTransfer` + `DragEvent` sí funciona (sintético, el loader no
+  distingue), pero escribir el STL a mano **exige el nº de triángulos en el
+  offset 80**: sin él la malla carga con 0 vértices y todo lo que midas da 0.
+
 ## Verificación headless de la lógica geométrica
 
 - Node 22.6+ carga los `.ts` del repo **sin transpilar** con
