@@ -25,15 +25,20 @@ import {
   type Manifold,
   type ManifoldModule,
 } from "./manifold-core.js";
-import type { CsgRequest, CsgResponse } from "./csg-protocol.js";
+import type { CsgGeometry, CsgRequest, CsgResponse } from "./csg-protocol.js";
 
 let modPromise: Promise<ManifoldModule> | null = null;
+/** Módulo ya resuelto, para las funciones auxiliares que no son asíncronas. */
+let modRef: ManifoldModule | null = null;
 
 /** El WASM se carga una sola vez y se reutiliza para todas las operaciones. */
 function manifold(): Promise<ManifoldModule> {
   if (!modPromise) {
     setWasmUrl(wasmUrl);
-    modPromise = getManifoldModule();
+    modPromise = getManifoldModule().then((m) => {
+      modRef = m;
+      return m;
+    });
   }
   return modPromise;
 }
@@ -102,8 +107,21 @@ async function handle(mod: ManifoldModule, req: CsgRequest): Promise<void> {
     const volumeBefore = base.volume();
     const faces = req.faces ? new Set(req.faces) : new Set<number>();
 
-    const reply = (parts: Manifold[], area: number, kerf: number) => {
+    /**
+     * `baseVolume` se puede sobrescribir: en `merge` el «antes» no es una
+     * sola pieza sino la SUMA de todas, y usar solo la primera hacía que
+     * `lostVolume` saliese negativo (390589 -> 326266 se informaba como
+     * «+64 323 mm³ perdidos» cuando en realidad la primera pieza ya valía
+     * 298576).
+     */
+    const reply = (
+      parts: Manifold[],
+      area: number,
+      kerf: number,
+      baseVolume = volumeBefore,
+    ) => {
       const dumps = parts.map(dump);
+      const after = parts.reduce((s, p) => s + p.volume(), 0);
       send(
         {
           id: req.id,
@@ -112,10 +130,9 @@ async function handle(mod: ManifoldModule, req: CsgRequest): Promise<void> {
           result: {
             volumes: parts.map((p) => p.volume()),
             area,
-            lostVolume:
-              volumeBefore - parts.reduce((s, p) => s + p.volume(), 0),
+            lostVolume: baseVolume - after,
             kerf,
-            volumeBefore,
+            volumeBefore: baseVolume,
           },
         },
         // Transferir los buffers evita copiarlos: sin esto, 300k caras van y
@@ -202,6 +219,26 @@ async function handle(mod: ManifoldModule, req: CsgRequest): Promise<void> {
         break;
       }
 
+      case "merge": {
+        progress(req.id, "Combinando piezas…");
+        const parts = [base, ...(req.extra ?? []).map(toManifoldFrom)];
+        // El «antes» es la suma de todas las piezas, no solo la primera.
+        const total = parts.reduce((s, p) => s + p.volume(), 0);
+
+        // Si dos piezas se solapan, concatenar daría una malla que se pisa a sí
+        // misma (no estanca) y el slicer la rechazaría. Se comprueba con el
+        // booleano de intersección y, si hace falta, se une de verdad. Lo
+        // contrario: concatenar es exacto e instantáneo.
+        const overlapping = parts.some((p) => intersects(base, p));
+        if (!overlapping) {
+          reply(concat(parts), 0, 0, total);
+          break;
+        }
+        progress(req.id, "Fundiendo las intersecciones…");
+        reply([parts.reduce((acc, p) => acc.add(p))], 0, 0, total);
+        break;
+      }
+
       default: {
         throw new Error(`Operación desconocida: ${String(req.op)}`);
       }
@@ -215,6 +252,55 @@ async function handle(mod: ManifoldModule, req: CsgRequest): Promise<void> {
   } finally {
     geo.dispose();
   }
+}
+
+/** Módulo ya resuelto, para los ayudantes que no pueden ser asíncronos. */
+function modManifold(): ManifoldModule {
+  if (!modRef) throw new Error("el módulo de Manifold aún no está listo");
+  return modRef;
+}
+
+/** Convierte una geometría plana de la petición en Manifold. */
+function toManifoldFrom(part: CsgGeometry) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(part.positions, 3));
+  geo.setIndex(new THREE.BufferAttribute(part.index, 1));
+  const baked = bakedWorldGeometry(geo, new THREE.Matrix4());
+  return geometryToManifold(modManifold(), baked);
+}
+
+/** ¿Se solapan estos dos sólidos? `volume()` de la intersección > 0. */
+function intersects(a: Manifold, b: Manifold): boolean {
+  try {
+    return a.intersect(b).volume() > 1e-6;
+  } catch {
+    // Si el booleo falla, asumimos que sí hay intersección: es el caso que
+    // obliga a usar `union`, que es el resultado correcto en cualquier caso.
+    return true;
+  }
+}
+
+/** Concatena geometrías en una sola, sin booleanos. */
+function concat(parts: Manifold[]): Manifold[] {
+  const geos = parts.map((p) => manifoldToGeometry(p));
+  let total = 0;
+  for (const g of geos) total += g.index!.count;
+  const positions = new Float32Array(total * 3);
+  const index = new Uint32Array(total);
+  let vOff = 0;
+  for (const g of geos) {
+    positions.set(g.attributes.position.array as ArrayLike<number>, vOff * 3);
+    const gi = g.index!.array as ArrayLike<number>;
+    for (let i = 0; i < gi.length; i++) index[i + vOff] = gi[i] + vOff;
+    vOff += g.attributes.position.count;
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  out.setIndex(new THREE.BufferAttribute(index, 1));
+  out.computeVertexNormals();
+  const m = modManifold();
+  return [geometryToManifold(m, out)];
 }
 
 self.addEventListener("message", (ev: MessageEvent<CsgRequest>) => {

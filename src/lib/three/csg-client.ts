@@ -152,13 +152,20 @@ async function runOnMain(
   const volumeBefore = base.volume();
   const faces = req.faces ? new Set(req.faces) : new Set<number>();
 
-  const out = (parts: Manifold[], area: number, kerf: number): CsgOutput => ({
+  // `baseVolume` se sobrescribe en `merge`: el «antes» es la suma de todas las
+  // piezas, no solo la primera (si no, `lostVolume` sale negativo).
+  const out = (
+    parts: Manifold[],
+    area: number,
+    kerf: number,
+    baseVolume = volumeBefore,
+  ): CsgOutput => ({
     geometries: parts.map(dump),
     volumes: parts.map((p) => p.volume()),
     area,
-    lostVolume: volumeBefore - parts.reduce((s, p) => s + p.volume(), 0),
+    lostVolume: baseVolume - parts.reduce((s, p) => s + p.volume(), 0),
     kerf,
-    volumeBefore,
+    volumeBefore: baseVolume,
   });
 
   switch (req.op) {
@@ -229,7 +236,68 @@ async function runOnMain(
       }
       return out([pocket, pin], 0, 0);
     }
+    case "merge": {
+      onProgress("Combinando piezas…");
+      const extra = (req.extra ?? []).map((part) => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute(
+          "position",
+          new THREE.BufferAttribute(part.positions, 3),
+        );
+        g.setIndex(new THREE.BufferAttribute(part.index, 1));
+        return geometryToManifold(
+          mod,
+          bakedWorldGeometry(g, new THREE.Matrix4()),
+        );
+      });
+      const all = [base, ...extra];
+      const total = all.reduce((s, p) => s + p.volume(), 0);
+      const overlapping = all.some((p) => {
+        try {
+          return base.intersect(p).volume() > 1e-6;
+        } catch {
+          return true;
+        }
+      });
+      if (!overlapping) return out(concatManifolds(mod, all), 0, 0, total);
+      return out([all.reduce((acc, p) => acc.add(p))], 0, 0, total);
+    }
   }
+}
+
+/** Concatena geometrías en una, sin booleanos (exacto si no se tocan). */
+function concatManifolds(mod: ManifoldModule, parts: Manifold[]) {
+  const geos = parts.map((p) => {
+    const mesh = p.getMesh();
+    const n = mesh.vertProperties.length / mesh.numProp;
+    const pos = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      pos[i * 3] = mesh.vertProperties[i * mesh.numProp];
+      pos[i * 3 + 1] = mesh.vertProperties[i * mesh.numProp + 1];
+      pos[i * 3 + 2] = mesh.vertProperties[i * mesh.numProp + 2];
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    g.setIndex(new THREE.BufferAttribute(new Uint32Array(mesh.triVerts), 1));
+    return g;
+  });
+  let total = 0;
+  for (const g of geos) total += g.index!.count;
+  const positions = new Float32Array(total * 3);
+  const index = new Uint32Array(total);
+  let off = 0;
+  for (const g of geos) {
+    positions.set(g.attributes.position.array as ArrayLike<number>, off * 3);
+    const gi = g.index!.array as ArrayLike<number>;
+    for (let i = 0; i < gi.length; i++) index[i + off] = gi[i] + off;
+    off += g.attributes.position.count;
+    g.dispose();
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  merged.setIndex(new THREE.BufferAttribute(index, 1));
+  merged.computeVertexNormals();
+  return [geometryToManifold(mod, merged)];
 }
 
 // ---------------------------------------------------------------------------

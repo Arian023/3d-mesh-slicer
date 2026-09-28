@@ -450,6 +450,25 @@ export class ThreeEngine {
     this.orbit.update();
   }
 
+  /** Encuadra el conjunto de todas las piezas («Ensamblaje»). */
+  frameAll() {
+    if (this.pieces.length === 0) return;
+    const box = new THREE.Box3();
+    for (const p of this.pieces) {
+      if (!p.mesh.visible) continue;
+      p.mesh.updateMatrixWorld(true);
+      box.expandByObject(p.mesh);
+    }
+    if (box.isEmpty()) return;
+    const size = box.getSize(new THREE.Vector3()).length();
+    const center = box.getCenter(new THREE.Vector3());
+    const dist = Math.max(size * 1.1, 40);
+    const dir = new THREE.Vector3(1, 0.75, 1.2).normalize();
+    this.camera.position.copy(center.clone().add(dir.multiplyScalar(dist)));
+    this.orbit.target.copy(center);
+    this.orbit.update();
+  }
+
   centerPivot() {
     const mesh = this.getActiveMesh();
     if (!mesh) return;

@@ -345,12 +345,12 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
 Medido con `scripts/bench-csg.mjs` sobre un escaneo real (llave inglesa,
 `Spanner-stl.stl`: 300 000 triángulos, 15 MB), **en el hilo principal**:
 
-| operación                | tiempo   |
-| ------------------------ | -------- |
-| convertir a Manifold     | 1256 ms  |
-| corte por plano          |  412 ms  |
-| **extraer tapón**        | **3902 ms** |
-| partir en dos            | 1271 ms  |
+| operación            | tiempo      |
+| -------------------- | ----------- |
+| convertir a Manifold | 1256 ms     |
+| corte por plano      | 412 ms      |
+| **extraer tapón**    | **3902 ms** |
+| partir en dos        | 1271 ms     |
 
 Un bloque de 3,9 s congela la UI y no hay preview ni cancelación posible.
 **El Worker no es una optimización: es lo que hace la app usable con modelos

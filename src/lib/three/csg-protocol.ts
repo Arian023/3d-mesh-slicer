@@ -10,7 +10,8 @@
 
 import * as THREE from "three";
 
-export type CsgOp = "splitPlane" | "through" | "plug" | "separate" | "joint";
+export type CsgOp =
+  "splitPlane" | "through" | "plug" | "separate" | "joint" | "merge";
 
 export interface CsgRequest {
   id: number;
@@ -21,6 +22,8 @@ export interface CsgRequest {
   index: Uint32Array;
   /** Caras seleccionadas, como índices de triángulo (uint32). */
   faces?: Uint32Array;
+  /** Piezas adicionales, para `merge`. */
+  extra?: CsgGeometry[];
   /** Eje y desplazamiento del corte por plano. */
   normal?: [number, number, number];
   offset?: number;
