@@ -17,6 +17,7 @@ import {
   geometryToManifold,
   manifoldToGeometry,
   soupToManifold,
+  splitThroughSelection,
 } from "./manifold-core.js";
 import wasmUrl from "manifold-3d/manifold.wasm?url";
 import { getManifoldModule, setWasmUrl } from "manifold-3d/lib/wasm.js";
@@ -267,17 +268,21 @@ export interface SplitSelectionResult {
 }
 
 /**
- * «Aplicar corte» sobre la región pintada: el material bajo la selección
- * (`depth` mm) se desprende como pieza independiente, movible con el gizmo, y
- * el cuerpo se queda con el hueco. `clearance` ensancha el hueco para que el
- * trozo vuelva a entrar con juego.
+ * «Extraer pieza»: el material bajo la región pintada (`depth` mm) se
+ * desprende como pieza independiente, movible con el gizmo, y el cuerpo se
+ * queda con el hueco. `clearance` ensancha el hueco para que el trozo vuelva a
+ * entrar con juego.
+ *
+ * Es lo adecuado para sacar un detalle pequeño que quieres imprimir de otro
+ * color (unos ojos, una insignia). **No** parte la figura en dos: para eso está
+ * `splitThrough`.
  *
  * `invertSide` decide cuál de los dos sólidos conserva el nombre y el color
  * originales. La geometría es la misma en ambos casos: solo cambia cuál se
  * queda como «la» pieza. (El vídeo de referencia nunca muestra el
  * conmutador activado, así que esta es una interpretación propia.)
  */
-export async function splitBySelection(
+export async function extractPlug(
   engine: ThreeEngine,
   depth: number,
   clearance: number,
@@ -346,5 +351,107 @@ export async function splitBySelection(
     volumeBody,
     volumeCut,
     area: res.area,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// «Aplicar corte» completo: la región pintada parte la pieza en dos mitades.
+// ---------------------------------------------------------------------------
+
+export interface ThroughCutPiece {
+  name: string;
+  tris: number;
+  volume: number;
+}
+
+export interface ThroughCutReport {
+  pieces: ThroughCutPiece[];
+  /** Área de la región que define el corte (mm²). */
+  area: number;
+  /** Holgura aplicada entre las dos mitades (mm). */
+  clearance: number;
+  /** Material perdido en el corte, que no se puede imprimir. */
+  lostVolume: number;
+  /** Volumen de la pieza antes del corte. */
+  volumeBefore: number;
+}
+
+/**
+ * «Aplicar corte» completo: la zona pintada define **dónde** se parte la
+ * pieza y el corte la atraviesa entera, dejando dos mitades que encajan.
+ *
+ * Es la operación para figuras que no caben en la cama de la impresora, y la
+ * que se esperaba al pintar una franja: no deja un tapón, divide.
+ *
+ * `clearance` es el juego entre las mitades. Ojo: también es material que se
+ * pierde al cortar, así que la suma de las dos mitades siempre será algo menor
+ * que el original. Se informa de la pérdida en vez de esconderla.
+ */
+export async function splitThrough(
+  engine: ThreeEngine,
+  clearance: number,
+  onProgress: (label: string) => void,
+): Promise<ThroughCutReport> {
+  const src = engine.getActiveMesh();
+  if (!src) throw new Error("No hay pieza activa.");
+  const data = engine.selection.data(src);
+  if (!data || data.selected.size === 0) {
+    throw new Error(
+      "Pinta primero la franja por la que quieres partir la pieza.",
+    );
+  }
+  const srcPiece = engine.pieces.find((p) => p.id === engine.activePieceId);
+
+  onProgress("Cargando motor geométrico…");
+  const mod = await manifold();
+  await new Promise((r) => setTimeout(r, 30));
+
+  onProgress("Midiendo la región…");
+  await new Promise((r) => setTimeout(r, 10));
+  const base = geometryToManifold(mod, bakedWorldGeometry(src));
+  const res = splitThroughSelection(
+    mod,
+    base,
+    src.geometry,
+    data.selected,
+    src.matrixWorld,
+    clearance,
+  );
+
+  onProgress("Cortando (booleanos)…");
+  await new Promise((r) => setTimeout(r, 10));
+
+  const baseName = srcPiece?.name.replace(/\.(stl|3mf|obj)$/i, "") ?? "pieza";
+  const color = srcPiece?.color ?? "#6750a4";
+  const volumeBefore = base.volume();
+
+  const out: ThroughCutPiece[] = [];
+  // La primera mitad conserva nombre y color; las siguientes se numeran, y las
+  // que no son la primera usan un color de acento para distinguirlas de un
+  // vistazo.
+  const accent = ["#b3261e", "#006a6a", "#7d5260", "#386a20"];
+  for (let i = 0; i < res.pieces.length; i++) {
+    const geo = manifoldToGeometry(res.pieces[i]);
+    const name =
+      i === 0 ? baseName : `${baseName} · ${i + 1}/${res.pieces.length}`;
+    const c = i === 0 ? color : accent[(i - 1) % accent.length];
+    await engine.addGeometry(geo, name, c);
+    out.push({
+      name,
+      tris: triangleCount(geo),
+      volume: res.pieces[i].volume(),
+    });
+  }
+
+  // Ahora sí se puede quitar la original: todas las mitades ya están creadas.
+  engine.removePiece(srcPiece?.id ?? engine.activePieceId!);
+  if (out.length > 0) engine.setActivePiece(engine.pieces[0].id);
+
+  return {
+    pieces: out,
+    area: res.area,
+    clearance: res.kerf,
+    lostVolume: res.lostVolume,
+    volumeBefore,
   };
 }

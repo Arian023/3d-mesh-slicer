@@ -32,7 +32,8 @@
     splitActiveByPlane,
     createTenonJoint,
     separatePieces,
-    splitBySelection,
+    extractPlug,
+    splitThrough,
   } from "../lib/three/manifold.js";
   import { history } from "../lib/history.svelte.js";
   import type { ThreeEngine } from "../lib/three/engine.js";
@@ -111,13 +112,43 @@
     }
   }
 
+  /** «Aplicar corte»: parte la pieza en dos mitades por la zona pintada. */
   async function applyCut() {
     if (!engine || appState.busy) return;
     history.checkpoint(engine, "Aplicar corte");
     appState.busy = true;
     appState.busyLabel = "Midiendo la región…";
     try {
-      const res = await splitBySelection(
+      const res = await splitThrough(engine, appState.clearance, (label) => {
+        appState.busyLabel = label;
+      });
+      const lista = res.pieces
+        .map((p) => `${p.name} (${p.tris.toLocaleString("es")} tris)`)
+        .join(" + ");
+      // Se informa del material perdido: es el coste real de la holgura.
+      const perdido = res.lostVolume;
+      appState.statusMessage =
+        `Corte en ${res.pieces.length}: ${lista}. ` +
+        `Holgura ${res.clearance.toFixed(2)} mm · material perdido ${perdido.toFixed(1)} mm³.`;
+      snackbar(`Pieza partida en ${res.pieces.length}`, undefined, true);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      appState.statusMessage = `Corte fallido: ${msg}`;
+      snackbar(`Corte fallido: ${msg}`, undefined, true);
+    } finally {
+      appState.busy = false;
+      appState.busyLabel = "";
+    }
+  }
+
+  /** «Extraer pieza»: saca un tapón poco profundo (ojos, detalles). */
+  async function extract() {
+    if (!engine || appState.busy) return;
+    history.checkpoint(engine, "Extraer pieza");
+    appState.busy = true;
+    appState.busyLabel = "Midiendo la región…";
+    try {
+      const res = await extractPlug(
         engine,
         appState.cutDepth,
         appState.clearance,
@@ -125,18 +156,14 @@
         (label) => (appState.busyLabel = label),
       );
       appState.statusMessage =
-        `Corte aplicado: ${res.cutName} (${res.trisCut.toLocaleString("es")} tris, ` +
-        `${res.volumeCut.toFixed(1)} mm³) + ${res.bodyName} ` +
+        `Extraído: ${res.cutName} (${res.trisCut.toLocaleString("es")} tris, ` +
+        `${res.volumeCut.toFixed(1)} mm³); queda ${res.bodyName} ` +
         `(${res.trisBody.toLocaleString("es")} tris). Área ${res.area.toFixed(1)} mm².`;
-      snackbar(
-        "Corte aplicado: la zona pintada es una pieza nueva",
-        undefined,
-        true,
-      );
+      snackbar("Pieza extraída: ya puedes moverla", undefined, true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      appState.statusMessage = `Corte fallido: ${msg}`;
-      snackbar(`Corte fallido: ${msg}`, undefined, true);
+      appState.statusMessage = `Extracción fallida: ${msg}`;
+      snackbar(`Extracción fallida: ${msg}`, undefined, true);
     } finally {
       appState.busy = false;
       appState.busyLabel = "";
@@ -453,8 +480,8 @@
     {:else}
       <div class="body" data-tour="cut">
         <p class="hint">
-          «Holgura» es el juego de la pieza desmontable: sirve tanto para
-          «Aplicar corte» como para el encastre.
+          «Holgura» es el juego entre las partes: lo que sobra al cortar o al
+          ensamblar. Sirve para «Aplicar corte», «Extraer pieza» y el encastre.
         </p>
         <SliderRow
           label="Holgura"
@@ -517,14 +544,32 @@
           </Button>
         </div>
 
-        <div class="row label">Aplicar corte sobre la selección</div>
+        <div class="row label">Aplicar corte (partir en dos)</div>
         <p class="hint">
-          La zona que pintes se desprende como pieza nueva, con la profundidad
-          que elijas, y el cuerpo se queda con el hueco. Pinta primero en la
-          pestaña <strong>Seleccionar</strong>.
+          Pinta una <strong>franja</strong> que cruce la pieza de lado a lado y esto
+          la parte en dos mitades que encajan. Es lo que sirve cuando la figura no
+          cabe en la cama de la impresora.
+        </p>
+        <div class="row">
+          <Button
+            variant="filled"
+            disabled={appState.pieces.length === 0 ||
+              appState.busy ||
+              appState.selectedCount === 0}
+            title="Partir la pieza en dos por la franja pintada"
+            onclick={() => void applyCut()}
+          >
+            Aplicar corte
+          </Button>
+        </div>
+
+        <div class="row label">Extraer pieza (sacar un detalle)</div>
+        <p class="hint">
+          Saca un tapón de la profundidad que elijas, sin partir la figura. Para
+          imprimir unos ojos u otro detalle de otro color.
         </p>
         <SliderRow
-          label="Profundidad"
+          label="Profundidad del tapón"
           bind:value={appState.cutDepth}
           min={0.5}
           max={20}
@@ -535,14 +580,14 @@
         />
         <div class="row">
           <Button
-            variant="filled"
+            variant="tonal"
             disabled={appState.pieces.length === 0 ||
               appState.busy ||
               appState.selectedCount === 0}
             title="Desprender la zona pintada como pieza independiente"
-            onclick={() => void applyCut()}
+            onclick={() => void extract()}
           >
-            Aplicar corte
+            Extraer pieza
           </Button>
           <Button
             variant={appState.invertSide ? "tonal" : "outlined"}
@@ -556,9 +601,9 @@
 
         <div class="row label">Encastre macho-hembra</div>
         <p class="hint">
-          Marca en <strong>Seleccionar</strong> la zona donde quieres el encastre.
-          A diferencia de «Aplicar corte», aquí el trozo se queda pegado a la pieza
-          y hace de espiga.
+          Marca en <strong>Seleccionar</strong> la zona del encastre. El trozo se
+          queda pegado a la pieza y hace de espiga: sirve para unir dos partes sin
+          que se vean.
         </p>
         <SliderRow
           label="Relieve del encastre"

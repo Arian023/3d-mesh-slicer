@@ -273,7 +273,7 @@ export function soupToManifold(
 }
 
 // ---------------------------------------------------------------------------
-// Fase 10: «Aplicar corte» — extraer la región seleccionada como pieza.
+// Fase 10: operaciones de corte por región.
 // ---------------------------------------------------------------------------
 
 /** Sobresaliente exterior del cortador, relativo al tamaño del modelo. */
@@ -361,3 +361,85 @@ export function extractBySelection(
 
 const bbox = new THREE.Box3();
 const sizeTmp = new THREE.Vector3();
+
+// ---------------------------------------------------------------------------
+// «Aplicar corte» = CORTE COMPLETO: la región define el plano y la pieza se
+// parte en dos. Es la operación que hace falta para imprimir figuras grandes.
+// ---------------------------------------------------------------------------
+
+export interface ThroughCutResult {
+  /** Las dos mitades, de mayor a menor volumen. */
+  pieces: Manifold[];
+  /** Área de la región que define el corte (mm²). */
+  area: number;
+  /** Grosor del corte (holgura incluida), que es el hueco entre las mitades. */
+  kerf: number;
+  /** Volumen perdido en el corte, que no se puede imprimir (polvo). */
+  lostVolume: number;
+}
+
+/**
+ * «Aplicar corte» completo: la región pintada define **dónde** se parte la
+ * pieza, y el corte la atraviesa de parte a parte. Devuelve las dos mitades,
+ * que encajan entre sí salvo por la holgura.
+ *
+ * CÓMO FUNCIONA: de la región se sacan dos cosas —su centroide y su normal
+ * media ponderada por área— que juntas **definen un plano**. La pieza se parte
+ * con ese plano, igual que «Cortar por plano» pero sin tener que elegir eje ni
+ * escribir el desplazamiento: basta con pintar por dónde quieres cortar.
+ *
+ * La primera versión extruía la silueta de la región a través del modelo, y
+ * era un error: una franja estrecha se convertía en una losa y partía un
+ * cacho en vez de la pieza (medido: 118595.8 / 1.3 mm³ en vez de dos mitades
+ * parejas). Un plano ajustado a la región divide donde el usuario ha apuntado,
+ * y por eso es lo que se ha quedado.
+ *
+ * No es lo mismo que `extractBySelection`: aquel saca un tapón poco profundo
+ * (para un detalle de otro color); este parte la pieza en dos (para que quepa
+ * en la cama de la impresora).
+ *
+ * `clearance` es el juego entre las dos mitades: se obtiene retirando una losa
+ * de ese grosor con dos `trimByPlane`. Es el mismo hueco que deja el cabezal
+ * de impresión, y evita que las dos partes se fundan al imprimirlas.
+ */
+export function splitThroughSelection(
+  mod: ManifoldModule,
+  base: Manifold,
+  geo: THREE.BufferGeometry,
+  faces: Set<number>,
+  matrix: THREE.Matrix4,
+  clearance: number,
+): ThroughCutResult {
+  const c = Math.max(clearance, 0);
+
+  // `buildPinSoup` con profundidad 0 solo sirve para medir: da el centroide y
+  // la normal media de la región, y lanza si la selección es degenerada
+  // (pintar una superficie entera anula la normal).
+  const probe = buildPinSoup(geo, faces, matrix, 0, 0);
+  const n = probe.normal;
+  const originOffset = probe.centroid.dot(n);
+
+  // `trimByPlane` conserva el lado NEGATIVO de cada plano, así que la mitad
+  // de arriba se pide con la normal invertida. Separando los dos planos
+  // `c / 2` se queda una losa de grosor `c` en medio: la holgura.
+  const volumeBefore = base.volume();
+  const minus = base.trimByPlane([n.x, n.y, n.z], originOffset + c / 2);
+  const plus = base.trimByPlane([-n.x, -n.y, -n.z], -originOffset + c / 2);
+  if (plus.isEmpty() || minus.isEmpty()) {
+    throw new Error(
+      "El plano del corte no atraviesa la pieza: pinta la zona un poco más " +
+        "hacia dentro del modelo.",
+    );
+  }
+
+  const parts = [plus, minus]
+    .filter((p) => !p.isEmpty())
+    .sort((a, b) => b.volume() - a.volume());
+
+  return {
+    pieces: parts,
+    area: probe.area,
+    kerf: c,
+    lostVolume: volumeBefore - parts.reduce((s, p) => s + p.volume(), 0),
+  };
+}

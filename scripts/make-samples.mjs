@@ -65,21 +65,55 @@ function save(name, m, note) {
   geo.dispose();
 }
 
-// --- ojo.stl: cuerpo + ojo cilíndrico que sobresale ------------------------
-// El ojo va en +Z: la tapa mira a la cámara, así que con Región a ±30° (el
-// defecto) se selecciona solo la tapa, no el cilindro entero.
+// --- figura.stl: la principal ----------------------------------------------
+// Figura alta (187 mm) con cabeza, ojos salidos, brazos y piernas. Está pensada
+// para las dos operaciones clave:
+//   · «Aplicar corte» pintando una franja a media altura -> dos mitades
+//   · «Extraer pieza» pintando la tapa de un ojo -> un tapón suelto
 {
-  const cuerpo = mod.Manifold.sphere(30, 32);
-  const ojo = mod.Manifold.cylinder(20, 9, 9, 32, false).translate([0, 0, 25]);
-  const ojoIzq = mod.Manifold.cylinder(20, 9, 9, 32, false).translate([
-    -14, 8, 22,
-  ]);
-  const ojoDer = mod.Manifold.cylinder(20, 9, 9, 32, false).translate([
-    14, 8, 22,
-  ]);
-  const m = cuerpo.add(ojo).add(ojoIzq).add(ojoDer);
-  if (m.status() !== "NoError") throw new Error(`ojo: ${m.status()}`);
-  save("ojo.stl", m, "esfera con 3 ojos salidos (caso del tutorial)");
+  const M = mod.Manifold;
+  // OJO: el cilindro de Manifold va a lo largo del eje **Z**, no del Y. Para
+  // tener un cilindro vertical hay que girarlo 90° sobre X. Sin esto, los
+  // brazos y las piernas salen tumbados en horizontal y la figura se rompe en
+  // varios sólidos sueltos.
+  const cilY = (h, r, seg = 20) =>
+    M.cylinder(h, r, r, seg, true).rotate(90, 0, 0);
+  // Cápsula vertical: cilindro + dos esferas en los extremos.
+  const capsulaY = (h, r) => {
+    const mitad = Math.max(0, h / 2 - r);
+    return cilY(h, r)
+      .add(M.sphere(r, 20).translate([0, mitad, 0]))
+      .add(M.sphere(r, 20).translate([0, -mitad, 0]));
+  };
+
+  const partes = [
+    // Piernas: de y=-75 a y=-29, para SOLAPAR el torso (que acaba en y=-31).
+    // Con el centro en y=-58 llegaban solo a y=-35 y quedaban sueltas.
+    capsulaY(46, 11).translate([-14, -52, 0]),
+    capsulaY(46, 11).translate([14, -52, 0]),
+    // Torso: y -31..31.
+    M.cube([54, 62, 34], true),
+    // Brazos: sobresalen por +/-X desde el torso.
+    capsulaY(42, 9).rotate(0, 0, 18).translate([-33, 2, 0]),
+    capsulaY(42, 9).rotate(0, 0, -18).translate([33, 2, 0]),
+    // Cuello: tiene que SOLAPAR torso y cabeza. Dos volúmenes que solo se
+    // tocan en un punto siguen siendo sólidos separados.
+    cilY(26, 14, 24).translate([0, 34, 0]), // y 21..47
+    M.sphere(31, 32).translate([0, 70, 0]), // y 39..101
+    // Ojos: cilindros que sobresalen en +Z, como en el tutorial.
+    M.cylinder(16, 10, 9, 24, false).translate([-12, 76, 22]),
+    M.cylinder(16, 10, 9, 24, false).translate([12, 76, 22]),
+  ];
+  const m = partes.reduce((acc, p) => acc.add(p));
+  if (m.status() !== "NoError") throw new Error(`figura: ${m.status()}`);
+  const solidos = m.decompose().length;
+  if (solidos !== 1) {
+    throw new Error(
+      `figura: debería ser 1 sólido y sale ${solidos}. Alguna parte no llega a ` +
+        `tocarse con la anterior.`,
+    );
+  }
+  save("figura.stl", m, "figura alta con ojos: corte y extracción");
 }
 
 // --- flexi.stl: tres sólidos en un único archivo ----------------------------
@@ -115,7 +149,7 @@ function save(name, m, note) {
   ]);
   const m = esfera.add(base);
   if (m.status() !== "NoError") throw new Error(`corte: ${m.status()}`);
-  save("corte.stl", m, "esfera sobre una base troncoconica");
+  save("corte.stl", m, "esfera sobre una base troncocónica");
 }
 
 console.log(`\nEscritos en ${outDir}`);

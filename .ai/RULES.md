@@ -327,6 +327,44 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   (aproximación por centroides, comportamiento correcto, no bug): el test usa
   Región (determinista) + pincel a tamaño 60.
 
+## Manifold: primitivas y sólidos (trampas al generar modelos)
+
+- **`Manifold.cylinder` va a lo largo del eje Z, no del Y.** Para uno vertical:
+  `.rotate(90, 0, 0)`. Sin la rotación, un «brazo» o una «pierna» sale tumbado
+  en horizontal y la figura se deshace en varios sólidos sueltos.
+- `cube(size, center)`: **sin `center` la caja va de 0 a `size` en cada eje**,
+  no centrada. Con `center: true` sí queda centrada en el origen.
+- **Dos volúmenes que solo se tocan en un punto siguen siendo sólidos
+  separados.** Hay que **solaparlos** (2-3 mm) para que `decompose()` los dé
+  como uno. Symptoma: `decompose()` devuelve más sólidos de los esperados.
+  Diagnosticar con uniones incrementales (`acc.add(parte).decompose().length`)
+  para ver en cuál se rompe.
+- `genus()` sale **negativo** en sólidos con varios componentes (no es un
+  error); en un sólido único conexo da 0 o más. No usarlo como comprobación de
+  validez: usar `status()` y `decompose().length`.
+- `trimByPlane(normal, offset)` conserva el lado **negativo** del plano. Para
+  la otra mitad hay que invertir la normal **y** el offset.
+
+## Corte por región: dos operaciones distintas, no una
+
+Confundirlas fue el error de diseño más caro del proyecto (reportado por el
+usuario: «se crea un capuchón en lugar de dividir la sección»):
+
+- **«Aplicar corte» = partir en dos.** De la región se saca su centroide y su
+  normal media (ponderada por área) y eso **define un plano**; la pieza se
+  parte con `trimByPlane`. Medido: 2 mitades de 175943.2 / 122633.0 mm³ con
+  deriva 0.00000%.
+  La primera versión **extruía la silueta de la región a través del modelo** y
+  era falsa: una franja estrecha se volvía una losa y partía un cacho
+  (118595.8 / 1.3 mm³). Un plano ajustado divide donde el usuario ha apuntado.
+- **«Extraer pieza» = sacar un tapón poco profundo** (`extractBySelection`).
+  Para un detalle de otro color (unos ojos).
+- Antes estas dos y «Crear encastre» compartían `buildPinSoup` y salían
+  casi idénticas. **Cada botón debe decir en su texto qué hace**, o el usuario
+  no sabe cuál pulsar.
+- Pintar una superficie **cerrada** (una esfera entera) anula la normal media
+  y no hay plano: hay que rechazarlo con un mensaje que lo explique.
+
 ## Flujo de trabajo del repo
 
 - Commits **conventional por fase**: `feat(faseN): …`, `fix: …`, `chore: …`, `docs: …`.
