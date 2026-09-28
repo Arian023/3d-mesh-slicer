@@ -185,6 +185,11 @@
 
     const onPointerDown = (e: PointerEvent) => {
       if (!engine || !appState.selectionMode) return;
+      // Mayús + clic izquierdo = girar la cámara sin pintar. Sin esto, al
+      // elegir una herramienta de selección el clic izquierdo queda
+      //-secuestrado por la pintura y no hay forma de orbitar con el ratón
+      // izquierdo (la rueda y el clic derecho sí siguen funcionando).
+      if (e.shiftKey) return;
       if (e.button !== 0 || !e.target) return;
       const target = e.target as HTMLElement;
       if (target !== engine.renderer.domElement && target !== lassoCanvas)
@@ -217,8 +222,12 @@
       if (!engine) return;
       if (!painting) {
         // Preview de hover: solo en Región y sin pintar, para no gastar en el
-        // navegador mientras el usuario orbita.
-        if (appState.selectionMode === "region") scheduleHover(e);
+        // navegador mientras el usuario orbita. `buttons` filtra el caso de
+        // Mayús + arrastrar: con un botón pulsado la cámara se está moviendo y
+        // el preview saltaría en cada fotograma.
+        if (appState.selectionMode === "region" && e.buttons === 0) {
+          scheduleHover(e);
+        }
         return;
       }
       if (appState.selectionMode === "lasso") {
@@ -269,11 +278,20 @@
     // conserva por compatibilidad con lo ya implementado. El parámetro que
     // cambia depende del modo (Fase 7):
     //   pincel → tamaño · región → sensibilidad (grados)
+    //
+    // OJO con `stopPropagation` y no solo `preventDefault`: OrbitControls
+    // escucha la rueda en el <canvas>, que es un HIJO de `container`. Un
+    // listener en la fase de burbuja del contenedor se ejecuta DESPUÉS que el
+    // del canvas, así que la cámara ya había zoomeado y `preventDefault` no
+    // arreglaba nada (reportado: «Alt+rueda cambia el pincel Y hace zoom»).
+    // Registrado en fase de captura, el evento se detiene antes de llegar al
+    // canvas.
     const onWheel = (e: WheelEvent) => {
       if (!(e.altKey || e.shiftKey)) return;
       const mode = appState.selectionMode;
       if (!mode) return;
       e.preventDefault();
+      e.stopPropagation();
       const dir = e.deltaY < 0 ? 1 : -1;
       if (mode === "brush") {
         appState.brushSize = Math.min(
@@ -305,7 +323,11 @@
     container.addEventListener("pointermove", onPointerMove);
     container.addEventListener("pointerup", onPointerUp);
     container.addEventListener("pointerleave", onPointerLeave);
-    container.addEventListener("wheel", onWheel, { passive: false });
+    // `capture: true` es lo que evita que OrbitControls también zoomee (ver el
+    // comentario de onWheel). El `removeEventListener` de abajo tiene que
+    // llevar las MISMAS opciones o no lo quita.
+    const WHEEL_OPTS = { passive: false, capture: true } as const;
+    container.addEventListener("wheel", onWheel, WHEEL_OPTS);
 
     const interval = setInterval(() => {
       if (!engine) return;
@@ -328,7 +350,9 @@
       container.removeEventListener("pointermove", onPointerMove);
       container.removeEventListener("pointerup", onPointerUp);
       container.removeEventListener("pointerleave", onPointerLeave);
-      container.removeEventListener("wheel", onWheel);
+      // Mismas opciones que en el addEventListener: si no, no lo quita y el
+      // listener se queda capturing en un componente ya desmontado.
+      container.removeEventListener("wheel", onWheel, WHEEL_OPTS);
       eng.dispose();
       engine = null;
     };
@@ -359,11 +383,13 @@
   {#if appState.selectionMode}
     <div class="mode-hint">
       {appState.selectionMode === "brush"
-        ? `Pincel ⌀ ${appState.brushSize} · Alt = borrar · Shift+rueda = tamaño`
+        ? `Pincel ⌀ ${appState.brushSize}`
         : appState.selectionMode === "region"
-          ? `Región ±${appState.regionAngle}° · el cursor previsualiza · Alt = borrar`
-          : "Lazo · arrastra para encerrar · Alt = borrar"}
-      · {appState.selectedCount.toLocaleString("es")} caras
+          ? `Región ±${appState.regionAngle}° · el cursor previsualiza`
+          : "Lazo · arrastra para encerrar"}
+      · Alt = borrar · Alt+rueda = ajustar · Mayús+arrastrar = girar · {appState.selectedCount.toLocaleString(
+        "es",
+      )} caras
     </div>
   {/if}
 </div>

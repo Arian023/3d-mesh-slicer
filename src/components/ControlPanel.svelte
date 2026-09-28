@@ -404,8 +404,8 @@
         {:else}
           <p class="hint">
             Elige una herramienta arriba para pintar. <kbd>Alt</kbd> + clic
-            borra la selección; <kbd>Alt</kbd> + rueda ajusta el tamaño o la sensibilidad
-            según la herramienta.
+            borra la selección; <kbd>Alt</kbd> + rueda ajusta el tamaño o la
+            sensibilidad; <kbd>Mayús</kbd> + arrastrar gira la cámara sin pintar.
           </p>
         {/if}
 

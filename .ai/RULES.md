@@ -327,6 +327,19 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   (aproximación por centroides, comportamiento correcto, no bug): el test usa
   Región (determinista) + pincel a tamaño 60.
 
+- **Capturar la rueda ANTES de OrbitControls, no solo `preventDefault`.**
+  OrbitControls escucha el `wheel` en el `<canvas>`, que es un **hijo** del
+  contenedor. Un listener en fase de burbuja del contenedor se ejecuta
+  DESPUÉS, así que la cámara ya había zoomeado y `preventDefault` no arreglaba
+  nada (reportado: «Alt+rueda cambia el pincel Y hace zoom»). Solución:
+  `addEventListener('wheel', fn, { passive: false, capture: true })` +
+  `e.stopPropagation()`. El `removeEventListener` debe llevar **las mismas
+  opciones** (incluido `capture`) o no lo quita.
+- Con una herramienta de selección activa, el clic izquierdo queda para pintar.
+  **`Mayús` + arrastrar** orbita sin pintar (`onPointerDown` sale pronto si
+  `e.shiftKey`). El preview de hover se apaga con `e.buttons !== 0` para que no
+  salte en cada fotograma mientras la cámara se mueve.
+
 ## Manifold: primitivas y sólidos (trampas al generar modelos)
 
 - **`Manifold.cylinder` va a lo largo del eje Z, no del Y.** Para uno vertical:
