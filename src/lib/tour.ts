@@ -10,10 +10,31 @@ import {
   type PopoverDOM,
 } from "driver.js";
 import "driver.js/dist/driver.css";
+import { appState, type UiTab } from "./stores.svelte.js";
 
 const TOUR_KEY = "mesh-slicer:tour-seen-v1";
 
 let activeDriver: Driver | null = null;
+
+/**
+ * El panel es de una sola pestaña activa, así que el ancla de un paso solo
+ * existe si su pestaña está abierta. driver.js 1.8 no tiene `onBeforeShow`
+ * (verificado en `driver.js.d.mts`): el gancho correcto es `onNextClick`, que
+ * adelanta la pestaña ANTES de avanzar, más `waitForElement` para que espere
+ * con un MutationObserver a que Svelte monte el ancla nueva. Sin esto, el tour
+ * se saltaría los pasos de las pestañas inactivas.
+ *
+ * Se inyecta como parte de `popover`, así que hay que combinarlo con el texto.
+ */
+function openTabOnNext(popover: DriveStep["popover"], tab: UiTab) {
+  return {
+    ...popover,
+    onNextClick: () => {
+      appState.uiTab = tab;
+      activeDriver?.moveNext();
+    },
+  };
+}
 
 const STEPS: DriveStep[] = [
   {
@@ -38,26 +59,37 @@ const STEPS: DriveStep[] = [
   },
   {
     element: '[data-tour="transform"]',
-    popover: {
-      title: "3 · Transformar",
-      description:
-        "Mover (V), Rotar (R) y Escalar (S). Pulsa de nuevo el botón o Escape para salir del modo.",
-      side: "left",
-      align: "start",
-    },
+    waitForElement: 600,
+    popover: openTabOnNext(
+      {
+        title: "3 · Transformar",
+        description:
+          "Mover (V), Rotar (R) y Escalar (S). Pulsa de nuevo el botón o Escape para salir del modo.",
+        side: "left",
+        align: "start",
+      },
+      "selection",
+    ),
   },
   {
     element: '[data-tour="selection"]',
-    popover: {
-      title: "4 · Seleccionar caras",
-      description:
-        "Pincel (B), Región (W) y Lazo (L). Alt + clic borra; Mayús + rueda cambia el tamaño del pincel. «Crear», «Suavizar» y «Rellenar» refinan la selección.",
-      side: "left",
-      align: "start",
-    },
+    waitForElement: 600,
+    popover: openTabOnNext(
+      {
+        title: "4 · Seleccionar caras",
+        description:
+          "Pincel (B), Región (W) y Lazo (L). Alt + clic borra; Mayús + rueda cambia el tamaño del pincel. «Crear», «Suavizar» y «Rellenar» refinan la selección.",
+        side: "left",
+        align: "start",
+      },
+      "cut",
+    ),
   },
   {
     element: '[data-tour="cut"]',
+    // Último paso de pestañas: no hay a cuál avanzar, así que solo espera
+    // a que la pestaña esté montada.
+    waitForElement: 600,
     popover: {
       title: "5 · Cortar y encastres",
       description:

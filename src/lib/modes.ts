@@ -12,7 +12,11 @@ export function setTransformMode(
   mode: TransformMode,
 ) {
   appState.transformMode = mode;
-  if (mode) appState.selectionMode = null;
+  if (mode) {
+    appState.selectionMode = null;
+    // La pestaña sigue a la herramienta activa (Fase 6).
+    appState.uiTab = "transform";
+  }
   engine?.setTransformMode(mode);
 }
 
@@ -23,6 +27,7 @@ export function setSelectionMode(
   appState.selectionMode = appState.selectionMode === mode ? null : mode;
   if (appState.selectionMode) {
     appState.transformMode = null;
+    appState.uiTab = "selection";
     engine?.setTransformMode(null);
   }
 }

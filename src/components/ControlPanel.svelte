@@ -1,14 +1,16 @@
 <script lang="ts">
+  // Panel lateral por pestañas (Fase 6). Solo se renderizan los controles de la
+  // pestaña activa: el panel único anterior era demasiado alto y saturaba la
+  // pantalla. El orden de las pestañas sigue el flujo de uso real:
+  // colocar la pieza -> marcar la región -> cortarla.
   import {
     Button,
     ConnectedButtons,
     Card,
-    Slider,
     LinearProgress,
     snackbar,
     Icon,
   } from "m3-svelte";
-  import iconReset from "@ktibow/iconset-material-symbols/restart-alt";
   import iconMove from "@ktibow/iconset-material-symbols/move";
   import iconRotate from "@ktibow/iconset-material-symbols/rotate-right";
   import iconScale from "@ktibow/iconset-material-symbols/expand";
@@ -20,7 +22,8 @@
   import iconFill from "@ktibow/iconset-material-symbols/format-color-fill";
   import iconInvert from "@ktibow/iconset-material-symbols/invert-colors";
   import iconDeselect from "@ktibow/iconset-material-symbols/deselect";
-  import { appState, DEFAULTS } from "../lib/stores.svelte.js";
+  import SliderRow from "./SliderRow.svelte";
+  import { appState, DEFAULTS, type UiTab } from "../lib/stores.svelte.js";
   import { setTransformMode, setSelectionMode } from "../lib/modes.js";
   import {
     splitActiveByPlane,
@@ -31,25 +34,14 @@
 
   let { engine }: { engine: ThreeEngine | null } = $props();
 
-  type SliderKey = keyof typeof DEFAULTS;
+  const TABS: Array<{ id: UiTab; label: string; hint: string }> = [
+    { id: "transform", label: "Mover", hint: "Gizmo de transformación" },
+    { id: "selection", label: "Seleccionar", hint: "Pincel, región y lazo" },
+    { id: "cut", label: "Corte", hint: "Corte por plano y encastres" },
+  ];
 
-  function resetSlider(key: SliderKey) {
+  function resetSlider(key: keyof typeof DEFAULTS) {
     appState[key] = DEFAULTS[key];
-  }
-
-  /** Clic central sobre la fila del slider → restaura el valor por defecto. */
-  function onSliderAux(
-    e: MouseEvent & { currentTarget: HTMLElement },
-    key: SliderKey,
-  ) {
-    if (e.button !== 1) return;
-    e.preventDefault();
-    resetSlider(key);
-  }
-
-  /** Evita el autoscroll del navegador al pulsar el botón central. */
-  function killAutoscroll(e: MouseEvent) {
-    if (e.button === 1) e.preventDefault();
   }
 
   function activeMesh() {
@@ -112,6 +104,7 @@
       appState.busyLabel = "";
     }
   }
+
   async function cutByPlane() {
     if (!engine || appState.busy) return;
     history.checkpoint(engine, "Corte por plano");
@@ -141,353 +134,326 @@
 
 <Card variant="elevated">
   <div class="panel">
-    <div class="row label">Transformar</div>
-    <!-- Botones toggle explícitos (sin el patrón label+checkbox de m3: el clic
-      en un <label> dispara el onclick dos veces —el del label y el reenviado
-      al checkbox— y el modo se activa y desactiva en el mismo clic). -->
-    <div data-tour="transform">
-      <ConnectedButtons>
-        <Button
-          variant={appState.transformMode === "translate" ? "filled" : "tonal"}
-          square
-          title="Mover (V · 1)"
-          aria-label="Mover"
-          aria-pressed={appState.transformMode === "translate"}
-          onclick={() =>
-            setTransformMode(
-              engine,
-              appState.transformMode === "translate" ? null : "translate",
-            )}
+    <!-- Barra de pestañas. Cada botón abre su panel y, si la herramienta
+      correspondiente está activa, se marca para que se vea dónde estás. -->
+    <div class="tabs" role="tablist" aria-label="Herramientas">
+      {#each TABS as tab (tab.id)}
+        <button
+          class="tab"
+          class:active={appState.uiTab === tab.id}
+          role="tab"
+          aria-selected={appState.uiTab === tab.id}
+          title={tab.hint}
+          onclick={() => (appState.uiTab = tab.id)}
         >
-          <Icon icon={iconMove} />
-        </Button>
-        <Button
-          variant={appState.transformMode === "rotate" ? "filled" : "tonal"}
-          square
-          title="Rotar (R · 2)"
-          aria-label="Rotar"
-          aria-pressed={appState.transformMode === "rotate"}
-          onclick={() =>
-            setTransformMode(
-              engine,
-              appState.transformMode === "rotate" ? null : "rotate",
-            )}
-        >
-          <Icon icon={iconRotate} />
-        </Button>
-        <Button
-          variant={appState.transformMode === "scale" ? "filled" : "tonal"}
-          square
-          title="Escala (S · 3)"
-          aria-label="Escala"
-          aria-pressed={appState.transformMode === "scale"}
-          onclick={() =>
-            setTransformMode(
-              engine,
-              appState.transformMode === "scale" ? null : "scale",
-            )}
-        >
-          <Icon icon={iconScale} />
-        </Button>
-      </ConnectedButtons>
+          {tab.label}
+          {#if tab.id === "transform" && appState.transformMode}
+            <span class="dot" aria-hidden="true"></span>
+          {:else if tab.id === "selection" && appState.selectionMode}
+            <span class="dot" aria-hidden="true"></span>
+          {/if}
+        </button>
+      {/each}
     </div>
 
-    <div class="row">
-      <Button
-        variant="text"
-        disabled={appState.pieces.length === 0}
-        onclick={() => {
-          if (engine) history.checkpoint(engine, "Limpiar escena");
-          engine?.clear();
-        }}
-      >
-        Limpiar
-      </Button>
-    </div>
+    {#if appState.uiTab === "transform"}
+      <!-- Botones toggle explícitos (sin el patrón label+checkbox de m3: el clic
+        en un <label> dispara el onclick dos veces —el del label y el reenviado
+        al checkbox— y el modo se activa y desactiva en el mismo clic). -->
+      <div class="body" data-tour="transform">
+        <ConnectedButtons>
+          <Button
+            variant={appState.transformMode === "translate"
+              ? "filled"
+              : "tonal"}
+            square
+            title="Mover (V · 1)"
+            aria-label="Mover"
+            aria-pressed={appState.transformMode === "translate"}
+            onclick={() =>
+              setTransformMode(
+                engine,
+                appState.transformMode === "translate" ? null : "translate",
+              )}
+          >
+            <Icon icon={iconMove} />
+          </Button>
+          <Button
+            variant={appState.transformMode === "rotate" ? "filled" : "tonal"}
+            square
+            title="Rotar (R · 2)"
+            aria-label="Rotar"
+            aria-pressed={appState.transformMode === "rotate"}
+            onclick={() =>
+              setTransformMode(
+                engine,
+                appState.transformMode === "rotate" ? null : "rotate",
+              )}
+          >
+            <Icon icon={iconRotate} />
+          </Button>
+          <Button
+            variant={appState.transformMode === "scale" ? "filled" : "tonal"}
+            square
+            title="Escala (S · 3)"
+            aria-label="Escala"
+            aria-pressed={appState.transformMode === "scale"}
+            onclick={() =>
+              setTransformMode(
+                engine,
+                appState.transformMode === "scale" ? null : "scale",
+              )}
+          >
+            <Icon icon={iconScale} />
+          </Button>
+        </ConnectedButtons>
 
-    <div class="row label">
-      Selección ({appState.selectedCount.toLocaleString("es")} caras)
-    </div>
-    <div data-tour="selection">
-      <ConnectedButtons>
-        <Button
-          variant={appState.selectionMode === "brush" ? "filled" : "outlined"}
-          square
-          title="Pincel (B · 4)"
-          aria-label="Pincel"
-          aria-pressed={appState.selectionMode === "brush"}
-          onclick={() =>
-            setSelectionMode(
-              engine,
-              appState.selectionMode === "brush" ? null : "brush",
-            )}
-        >
-          <Icon icon={iconBrush} />
-        </Button>
-        <Button
-          variant={appState.selectionMode === "region" ? "filled" : "outlined"}
-          square
-          title="Región (W · 5)"
-          aria-label="Región"
-          aria-pressed={appState.selectionMode === "region"}
-          onclick={() =>
-            setSelectionMode(
-              engine,
-              appState.selectionMode === "region" ? null : "region",
-            )}
-        >
-          <Icon icon={iconRegion} />
-        </Button>
-        <Button
-          variant={appState.selectionMode === "lasso" ? "filled" : "outlined"}
-          square
-          title="Lazo (L · 6)"
-          aria-label="Lazo"
-          aria-pressed={appState.selectionMode === "lasso"}
-          onclick={() =>
-            setSelectionMode(
-              engine,
-              appState.selectionMode === "lasso" ? null : "lasso",
-            )}
-        >
-          <Icon icon={iconLasso} />
-        </Button>
-      </ConnectedButtons>
-    </div>
+        <p class="hint">
+          Elige una herramienta y usa el gizmo en el visor. Pulsa de nuevo el
+          botón o <kbd>Escape</kbd> para salir del modo.
+        </p>
 
-    <div class="row">
-      <Button
-        variant="tonal"
-        iconType="full"
-        title="Crear: expandir selección"
-        aria-label="Crear: expandir selección"
-        disabled={appState.selectedCount === 0}
-        onclick={() => selOp("grow")}
-      >
-        <Icon icon={iconGrow} />
-      </Button>
-      <Button
-        variant="tonal"
-        iconType="full"
-        title="Suavizar bordes"
-        aria-label="Suavizar bordes de la selección"
-        disabled={appState.selectedCount === 0}
-        onclick={() => selOp("smooth")}
-      >
-        <Icon icon={iconSmooth} />
-      </Button>
-      <Button
-        variant="tonal"
-        iconType="full"
-        title="Rellenar huecos"
-        aria-label="Rellenar huecos de la selección"
-        disabled={appState.selectedCount === 0}
-        onclick={() => selOp("fill")}
-      >
-        <Icon icon={iconFill} />
-      </Button>
-      <Button
-        variant="text"
-        iconType="full"
-        title="Invertir selección"
-        aria-label="Invertir selección"
-        disabled={appState.selectedCount === 0}
-        onclick={() => selOp("invert")}
-      >
-        <Icon icon={iconInvert} />
-      </Button>
-      <Button
-        variant="text"
-        iconType="full"
-        title="Limpiar selección"
-        aria-label="Limpiar selección"
-        disabled={appState.selectedCount === 0}
-        onclick={() => selOp("clear")}
-      >
-        <Icon icon={iconDeselect} />
-      </Button>
-    </div>
-
-    <div
-      class="slider-row"
-      role="presentation"
-      onauxclick={(e) => onSliderAux(e, "brushSize")}
-      onmousedown={killAutoscroll}
-    >
-      <span class="slider-head">
-        <span>Tamaño pincel</span>
-        <Button
-          variant="text"
-          size="xs"
-          iconType="full"
-          title="Restablecer ({DEFAULTS.brushSize})"
-          aria-label="Restablecer tamaño de pincel"
-          onclick={() => resetSlider("brushSize")}
-        >
-          <Icon icon={iconReset} />
-        </Button>
-      </span>
-      <Slider bind:value={appState.brushSize} min={1} max={60} step={1} />
-    </div>
-    <div
-      class="slider-row"
-      role="presentation"
-      onauxclick={(e) => onSliderAux(e, "regionAngle")}
-      onmousedown={killAutoscroll}
-    >
-      <span class="slider-head">
-        <span>Sensibilidad región</span>
-        <Button
-          variant="text"
-          size="xs"
-          iconType="full"
-          title="Restablecer ({DEFAULTS.regionAngle}°)"
-          aria-label="Restablecer sensibilidad de región"
-          onclick={() => resetSlider("regionAngle")}
-        >
-          <Icon icon={iconReset} />
-        </Button>
-      </span>
-      <Slider
-        bind:value={appState.regionAngle}
-        min={5}
-        max={90}
-        step={1}
-        format={(n) => `${n.toFixed(0)}°`}
-      />
-    </div>
-
-    <div data-tour="cut">
-      <div class="row label">Corte por plano</div>
-      <ConnectedButtons>
-        <Button variant="outlined" square label>
-          <input
-            type="radio"
-            name="axis"
-            checked={appState.planeAxis === "x"}
-            onchange={() => (appState.planeAxis = "x")}
-          />
-          X
-        </Button>
-        <Button variant="outlined" square label>
-          <input
-            type="radio"
-            name="axis"
-            checked={appState.planeAxis === "y"}
-            onchange={() => (appState.planeAxis = "y")}
-          />
-          Y
-        </Button>
-        <Button variant="outlined" square label>
-          <input
-            type="radio"
-            name="axis"
-            checked={appState.planeAxis === "z"}
-            onchange={() => (appState.planeAxis = "z")}
-          />
-          Z
-        </Button>
-      </ConnectedButtons>
-      <div
-        class="slider-row"
-        role="presentation"
-        onauxclick={(e) => onSliderAux(e, "planeOffset")}
-        onmousedown={killAutoscroll}
-      >
-        <span class="slider-head">
-          <span>Offset</span>
+        <div class="row">
           <Button
             variant="text"
-            size="xs"
-            iconType="full"
-            title="Restablecer ({DEFAULTS.planeOffset} mm)"
-            aria-label="Restablecer offset del plano"
-            onclick={() => resetSlider("planeOffset")}
+            disabled={appState.pieces.length === 0}
+            onclick={() => {
+              if (engine) history.checkpoint(engine, "Limpiar escena");
+              engine?.clear();
+            }}
           >
-            <Icon icon={iconReset} />
+            Limpiar escena
           </Button>
-        </span>
-        <Slider
+        </div>
+      </div>
+    {:else if appState.uiTab === "selection"}
+      <div class="body" data-tour="selection">
+        <div class="row">
+          <span class="counter">
+            {appState.selectedCount.toLocaleString("es")} caras seleccionadas
+          </span>
+        </div>
+        <ConnectedButtons>
+          <Button
+            variant={appState.selectionMode === "brush" ? "filled" : "outlined"}
+            square
+            title="Pincel (B · 4)"
+            aria-label="Pincel"
+            aria-pressed={appState.selectionMode === "brush"}
+            onclick={() =>
+              setSelectionMode(
+                engine,
+                appState.selectionMode === "brush" ? null : "brush",
+              )}
+          >
+            <Icon icon={iconBrush} />
+          </Button>
+          <Button
+            variant={appState.selectionMode === "region"
+              ? "filled"
+              : "outlined"}
+            square
+            title="Región (W · 5)"
+            aria-label="Región"
+            aria-pressed={appState.selectionMode === "region"}
+            onclick={() =>
+              setSelectionMode(
+                engine,
+                appState.selectionMode === "region" ? null : "region",
+              )}
+          >
+            <Icon icon={iconRegion} />
+          </Button>
+          <Button
+            variant={appState.selectionMode === "lasso" ? "filled" : "outlined"}
+            square
+            title="Lazo (L · 6)"
+            aria-label="Lazo"
+            aria-pressed={appState.selectionMode === "lasso"}
+            onclick={() =>
+              setSelectionMode(
+                engine,
+                appState.selectionMode === "lasso" ? null : "lasso",
+              )}
+          >
+            <Icon icon={iconLasso} />
+          </Button>
+        </ConnectedButtons>
+
+        <!-- Solo el slider de la herramienta activa: mostrar los tres a la vez
+          era ruido, y el panel por pestañas existe justo para eso. -->
+        {#if appState.selectionMode === "brush"}
+          <SliderRow
+            label="Tamaño pincel"
+            bind:value={appState.brushSize}
+            min={1}
+            max={60}
+            step={1}
+            defaultValue={DEFAULTS.brushSize}
+            onreset={() => resetSlider("brushSize")}
+          />
+        {:else if appState.selectionMode === "region"}
+          <SliderRow
+            label="Sensibilidad región"
+            bind:value={appState.regionAngle}
+            min={5}
+            max={90}
+            step={1}
+            defaultValue={DEFAULTS.regionAngle}
+            format={(n) => `${n.toFixed(0)}°`}
+            onreset={() => resetSlider("regionAngle")}
+          />
+        {:else}
+          <p class="hint">
+            Elige una herramienta arriba para pintar. <kbd>Alt</kbd> + clic borra
+            la selección.
+          </p>
+        {/if}
+
+        <div class="row">
+          <Button
+            variant="tonal"
+            iconType="full"
+            title="Crear: expandir selección"
+            aria-label="Crear: expandir selección"
+            disabled={appState.selectedCount === 0}
+            onclick={() => selOp("grow")}
+          >
+            <Icon icon={iconGrow} />
+          </Button>
+          <Button
+            variant="tonal"
+            iconType="full"
+            title="Suavizar bordes"
+            aria-label="Suavizar bordes de la selección"
+            disabled={appState.selectedCount === 0}
+            onclick={() => selOp("smooth")}
+          >
+            <Icon icon={iconSmooth} />
+          </Button>
+          <Button
+            variant="tonal"
+            iconType="full"
+            title="Rellenar huecos"
+            aria-label="Rellenar huecos de la selección"
+            disabled={appState.selectedCount === 0}
+            onclick={() => selOp("fill")}
+          >
+            <Icon icon={iconFill} />
+          </Button>
+          <Button
+            variant="text"
+            iconType="full"
+            title="Invertir selección"
+            aria-label="Invertir selección"
+            disabled={appState.selectedCount === 0}
+            onclick={() => selOp("invert")}
+          >
+            <Icon icon={iconInvert} />
+          </Button>
+          <Button
+            variant="text"
+            iconType="full"
+            title="Limpiar selección"
+            aria-label="Limpiar selección"
+            disabled={appState.selectedCount === 0}
+            onclick={() => selOp("clear")}
+          >
+            <Icon icon={iconDeselect} />
+          </Button>
+        </div>
+      </div>
+    {:else}
+      <div class="body" data-tour="cut">
+        <div class="row label">Corte por plano</div>
+        <ConnectedButtons>
+          <Button variant="outlined" square label>
+            <input
+              type="radio"
+              name="axis"
+              checked={appState.planeAxis === "x"}
+              onchange={() => (appState.planeAxis = "x")}
+            />
+            X
+          </Button>
+          <Button variant="outlined" square label>
+            <input
+              type="radio"
+              name="axis"
+              checked={appState.planeAxis === "y"}
+              onchange={() => (appState.planeAxis = "y")}
+            />
+            Y
+          </Button>
+          <Button variant="outlined" square label>
+            <input
+              type="radio"
+              name="axis"
+              checked={appState.planeAxis === "z"}
+              onchange={() => (appState.planeAxis = "z")}
+            />
+            Z
+          </Button>
+        </ConnectedButtons>
+        <SliderRow
+          label="Offset del plano"
           bind:value={appState.planeOffset}
           min={-100}
           max={100}
           step={0.5}
+          defaultValue={DEFAULTS.planeOffset}
           format={(n) => `${n.toFixed(1)} mm`}
+          onreset={() => resetSlider("planeOffset")}
         />
-      </div>
-      <div
-        class="slider-row"
-        role="presentation"
-        onauxclick={(e) => onSliderAux(e, "clearance")}
-        onmousedown={killAutoscroll}
-      >
-        <span class="slider-head">
-          <span>Holgura</span>
-          <Button
-            variant="text"
-            size="xs"
-            iconType="full"
-            title="Restablecer ({DEFAULTS.clearance.toFixed(2)} mm)"
-            aria-label="Restablecer holgura"
-            onclick={() => resetSlider("clearance")}
-          >
-            <Icon icon={iconReset} />
-          </Button>
-        </span>
-        <Slider
+
+        <div class="row label">Encastre macho-hembra</div>
+        <p class="hint">
+          Necesitas una selección: ve a la pestaña <strong>Seleccionar</strong> y
+          marca la zona del encastre.
+        </p>
+        <SliderRow
+          label="Holgura"
           bind:value={appState.clearance}
           min={0}
           max={0.5}
           step={0.05}
+          defaultValue={DEFAULTS.clearance}
           format={(n) => `${n.toFixed(2)} mm`}
+          onreset={() => resetSlider("clearance")}
         />
-      </div>
-      <div
-        class="slider-row"
-        role="presentation"
-        onauxclick={(e) => onSliderAux(e, "reliefDepth")}
-        onmousedown={killAutoscroll}
-      >
-        <span class="slider-head">
-          <span>Relieve</span>
-          <Button
-            variant="text"
-            size="xs"
-            iconType="full"
-            title="Restablecer ({DEFAULTS.reliefDepth.toFixed(1)} mm)"
-            aria-label="Restablecer relieve"
-            onclick={() => resetSlider("reliefDepth")}
-          >
-            <Icon icon={iconReset} />
-          </Button>
-        </span>
-        <Slider
+        <SliderRow
+          label="Relieve"
           bind:value={appState.reliefDepth}
           min={0}
           max={10}
           step={0.5}
+          defaultValue={DEFAULTS.reliefDepth}
           format={(n) => `${n.toFixed(1)} mm`}
+          onreset={() => resetSlider("reliefDepth")}
         />
+
+        <div class="row">
+          <Button
+            variant="filled"
+            disabled={appState.pieces.length === 0 || appState.busy}
+            onclick={() => void cutByPlane()}
+          >
+            {appState.busy ? "Cortando…" : "Cortar por plano"}
+          </Button>
+          <Button
+            variant="tonal"
+            disabled={appState.pieces.length === 0 ||
+              appState.busy ||
+              appState.selectedCount === 0}
+            title="Talla la hembra en la pieza y genera el macho como pieza aparte"
+            onclick={() => void createJoint()}
+          >
+            Crear encastre
+          </Button>
+        </div>
       </div>
-      <div class="row">
-        <Button
-          variant="filled"
-          disabled={appState.pieces.length === 0 || appState.busy}
-          onclick={() => void cutByPlane()}
-        >
-          {appState.busy ? "Cortando…" : "Cortar por plano"}
-        </Button>
-        <Button
-          variant="tonal"
-          disabled={appState.pieces.length === 0 ||
-            appState.busy ||
-            appState.selectedCount === 0}
-          onclick={() => void createJoint()}
-        >
-          Crear encastre
-        </Button>
-      </div>
-    </div>
+    {/if}
+
     {#if appState.busy}
       <LinearProgress percent={50} title={appState.busyLabel || "Procesando"} />
       <div class="busy-label">{appState.busyLabel}</div>
@@ -502,10 +468,65 @@
     display: flex;
     flex-direction: column;
     gap: 0.6rem;
-    padding: 1rem;
+    padding: 0.75rem;
     min-width: 0;
     width: 100%;
     box-sizing: border-box;
+  }
+  /* Pestañas: tres botones que comparten el ancho. El `flex: 1` con
+    `min-width: 0` evita que «Seleccionar» desborde en paneles estrechos. */
+  .tabs {
+    display: flex;
+    gap: 0.25rem;
+    background: var(--m3c-surface-container-highest);
+    border-radius: var(--m3-shape-full);
+    padding: 0.2rem;
+  }
+  .tab {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+    padding: 0.45rem 0.3rem;
+    border: none;
+    border-radius: var(--m3-shape-full);
+    background: transparent;
+    color: var(--m3c-on-surface-variant);
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: background 120ms ease;
+  }
+  .tab:hover {
+    background: color-mix(in srgb, var(--m3c-on-surface) 8%, transparent);
+  }
+  .tab.active {
+    background: var(--m3c-secondary-container);
+    color: var(--m3c-on-secondary-container);
+  }
+  .tab:focus-visible {
+    outline: 2px solid var(--m3c-primary);
+    outline-offset: 1px;
+  }
+  /* Punto de aviso: la pestaña tiene una herramienta activa detrás. */
+  .dot {
+    width: 0.4rem;
+    height: 0.4rem;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--m3c-primary);
+  }
+  .body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    min-width: 0;
   }
   .row {
     display: flex;
@@ -513,27 +534,29 @@
     flex-wrap: wrap;
     align-items: center;
   }
-  .label {
+  .row.label {
     font-size: 0.8rem;
     text-transform: uppercase;
     letter-spacing: 0.06em;
     opacity: 0.7;
     margin-top: 0.4rem;
   }
-  .slider-row {
-    display: flex;
-    flex-direction: column;
-    gap: 0.1rem;
+  .counter {
     font-size: 0.85rem;
+    opacity: 0.75;
   }
-  .slider-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.25rem;
+  .hint {
+    margin: 0;
+    font-size: 0.8rem;
+    line-height: 1.45;
+    opacity: 0.75;
   }
-  .slider-head :global(.m3-container) {
-    flex-shrink: 0;
+  kbd {
+    font-family: inherit;
+    font-size: 0.95em;
+    padding: 0 0.25rem;
+    border: 1px solid var(--m3c-outline-variant);
+    border-radius: 4px;
   }
   .status {
     font-size: 0.8rem;

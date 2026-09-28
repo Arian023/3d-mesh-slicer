@@ -13,6 +13,13 @@ export interface PieceMeta {
 
 export type SelectionMode = "brush" | "region" | "lasso" | null;
 
+/**
+ * Pestaña activa del panel lateral (Fase 6). Solo se renderizan los controles
+ * de la pestaña visible: el panel completo era demasiado alto y saturaba la
+ * pantalla. El orden refleja el flujo de uso: colocar, seleccionar, cortar.
+ */
+export type UiTab = "transform" | "selection" | "cut";
+
 class AppState {
   pieces: PieceMeta[] = $state([]);
   activePieceId: string | null = $state(null);
@@ -34,6 +41,11 @@ class AppState {
   planeOffset = $state(0);
   clearance = $state(0.2);
   reliefDepth = $state(2);
+
+  // Pestaña activa del panel (Fase 6). Se ajusta sola al elegir una
+  // herramienta, para que los controles visibles correspondan siempre a la
+  // herramienta en uso.
+  uiTab: UiTab = $state("transform");
 
   version = $state(0);
 
