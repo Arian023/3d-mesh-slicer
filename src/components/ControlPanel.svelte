@@ -508,9 +508,9 @@
 
         <div class="row label">Reparar</div>
         <p class="hint">
-          Some modelos traen varias partes sueltas en un solo archivo (cabeza,
-          patas, cuerpo) y eso rompe los cortes. «Separar piezas» las divide en
-          sólidos independientes.
+          Algunos modelos traen varias partes sueltas en un solo archivo
+          (cabeza, patas, cuerpo) y eso rompe los cortes. «Separar piezas» las
+          divide en sólidos independientes.
         </p>
         <div class="row">
           <Button

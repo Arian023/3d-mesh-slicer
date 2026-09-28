@@ -78,7 +78,7 @@ const STEPS: DriveStep[] = [
       {
         title: "4 · Seleccionar caras",
         description:
-          "Pincel (B), Región (W) y Lazo (L). Alt + clic borra; Mayús + rueda cambia el tamaño del pincel. «Crear», «Suavizar» y «Rellenar» refinan la selección.",
+          "Pincel (B), Región (W) y Lazo (L). En Región, el cursor previsualiza lo que se va a pintar antes de hacer clic. Alt + clic borra; Alt + rueda ajusta el tamaño o la sensibilidad. «Crear», «Suavizar» y «Rellenar» refinan la selección.",
         side: "left",
         align: "start",
       },

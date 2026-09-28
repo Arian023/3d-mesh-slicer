@@ -69,6 +69,44 @@
     appState.selectedCount = p ? engine.selection.countFor(p.mesh) : 0;
   }
 
+  // --- Preview de hover (Fase 8) -------------------------------------------
+  // Se calcula como mucho una vez por frame (rAF), no en cada pointermove:
+  // un ratón genera cientos de eventos por segundo y `previewRegion` puede
+  // costar decenas de ms (ver `bench-region-hover.mjs`).
+  let hoverRaf = 0;
+  let hoverEvent: PointerEvent | null = null;
+
+  function scheduleHover(e: PointerEvent) {
+    hoverEvent = e;
+    if (hoverRaf) return;
+    hoverRaf = requestAnimationFrame(() => {
+      hoverRaf = 0;
+      const ev = hoverEvent;
+      hoverEvent = null;
+      if (ev) applyHover(ev);
+    });
+  }
+
+  function applyHover(e: PointerEvent) {
+    if (!engine) return;
+    const mesh = engine.getActiveMesh();
+    if (!mesh) return;
+    const ndc = engine.ndcFromEvent(e);
+    const faces = engine.selection.previewRegion(
+      mesh,
+      engine.camera,
+      ndc,
+      appState.regionAngle,
+    );
+    engine.selection.setHover(mesh, faces);
+  }
+
+  /** Quita el preview (al salir del visor, al pintar o al salir del modo). */
+  function clearHover() {
+    const mesh = engine?.getActiveMesh();
+    if (mesh) engine!.selection.setHover(mesh, null);
+  }
+
   function paintAt(e: PointerEvent) {
     if (!engine || !appState.selectionMode) return;
     const mesh = engine.getActiveMesh();
@@ -154,6 +192,8 @@
       const mesh = engine.getActiveMesh();
       if (!mesh) return;
       engine.selection.ensure(mesh);
+      // Al empezar a pintar, el preview deja de tener sentido.
+      clearHover();
       pendingSel = {
         snap: engine.takeSnapshot(),
         count: engine.selection.countFor(mesh),
@@ -174,7 +214,13 @@
       }
     };
     const onPointerMove = (e: PointerEvent) => {
-      if (!painting || !engine) return;
+      if (!engine) return;
+      if (!painting) {
+        // Preview de hover: solo en Región y sin pintar, para no gastar en el
+        // navegador mientras el usuario orbita.
+        if (appState.selectionMode === "region") scheduleHover(e);
+        return;
+      }
       if (appState.selectionMode === "lasso") {
         lassoPoints.push(canvasPos(e));
         drawLasso();
@@ -243,12 +289,22 @@
       appState.touch();
     };
 
+    // El preview se apaga al salir del puntero y al dejar de usar Región.
+    const onPointerLeave = () => clearHover();
+    const interval2 = setInterval(() => {
+      if (appState.selectionMode !== "region" && hoverEvent) {
+        hoverEvent = null;
+        clearHover();
+      }
+    }, 250);
+
     container.addEventListener("dragover", onDragOver);
     container.addEventListener("dragleave", onDragLeave);
     container.addEventListener("drop", onDrop);
     container.addEventListener("pointerdown", onPointerDown);
     container.addEventListener("pointermove", onPointerMove);
     container.addEventListener("pointerup", onPointerUp);
+    container.addEventListener("pointerleave", onPointerLeave);
     container.addEventListener("wheel", onWheel, { passive: false });
 
     const interval = setInterval(() => {
@@ -262,12 +318,16 @@
 
     return () => {
       clearInterval(interval);
+      clearInterval(interval2);
+      if (hoverRaf) cancelAnimationFrame(hoverRaf);
+      hoverEvent = null;
       container.removeEventListener("dragover", onDragOver);
       container.removeEventListener("dragleave", onDragLeave);
       container.removeEventListener("drop", onDrop);
       container.removeEventListener("pointerdown", onPointerDown);
       container.removeEventListener("pointermove", onPointerMove);
       container.removeEventListener("pointerup", onPointerUp);
+      container.removeEventListener("pointerleave", onPointerLeave);
       container.removeEventListener("wheel", onWheel);
       eng.dispose();
       engine = null;
@@ -301,7 +361,7 @@
       {appState.selectionMode === "brush"
         ? `Pincel ⌀ ${appState.brushSize} · Alt = borrar · Shift+rueda = tamaño`
         : appState.selectionMode === "region"
-          ? `Región ±${appState.regionAngle}° · Alt = borrar`
+          ? `Región ±${appState.regionAngle}° · el cursor previsualiza · Alt = borrar`
           : "Lazo · arrastra para encerrar · Alt = borrar"}
       · {appState.selectedCount.toLocaleString("es")} caras
     </div>

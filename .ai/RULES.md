@@ -62,6 +62,20 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   1/2/3/5/10 quita: `<=1` → 49, 50, 50, 50, 50 · `<=2` → 125, 246, 363, 585,
   1070 (~120 por pasada, monótono). Sin selección **no hay borde** y `smooth`
   no quita nada: probar con la región completa da 0 y parece un bug.
+- **Coste de `region()` (Fase 8, medido en `scripts/bench-region-hover.mjs`):**
+  el flood fill escala con las caras, y **no** con las de la región. Esferas
+  indexadas, 30° de sensibilidad, cara visible: 924 caras → p95 2.4 ms · 9 940 →
+  p95 6.1 ms · 49 612 → p95 29.0 ms · 199 080 → **p95 159 ms**. Por eso el
+  preview de hover tiene el techo `HOVER_MAX_FACES = 60 000`: por encima no se
+  recorre la región y se resalta solo la cara bajo el cursor (raycast BVH O1).
+- La caché de `SelectionManager` es **por `mesh.uuid`**, y guarda un `Set` de
+  caras seleccionadas + un `Map` de adyacencia por malla: si una malla se
+  descarta sin llamar a `forget()`, esa entrada queda huérfana para siempre.
+  Por eso **toda** operación que destruye una malla debe llamar a
+  `selection.forget(p.mesh)` **antes** de hacer `dispose()`: lo hacen
+  `removePiece()` y `restoreSnapshot()` en `engine.ts`. Si añades una ruta
+  nueva que reemplace mallas (corte, encastre, separar piezas), tiene que
+  hacer lo mismo o la memoria creerá con cada deshacer/rehacer.
 
 ## Verificación headless de la lógica geométrica
 

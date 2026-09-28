@@ -23,6 +23,20 @@ export function patchBVH() {
 }
 
 const HIGHLIGHT = new THREE.Color("#ff5a2a");
+/** Color del preview de hover: distinto del de la selección a propósito. */
+const HOVER = new THREE.Color("#00e5ff");
+
+/**
+ * Techo de caras para el preview de hover (Fase 8). Medido con
+ * `scripts/bench-region-hover.mjs` sobre esferas indexadas:
+ *   924 caras  → p95   2.4 ms (60fps holgado)
+ *   9 940      → p95   6.1 ms (60fps)
+ *  49 612      → p95  29.0 ms (solo 30fps)
+ * 199 080      → p95 159.0 ms (inservible)
+ * Por encima de este techo el hover no calcula la región entera: resalta solo
+ * la cara bajo el cursor, que es O(1) con el raycast acelerado por BVH.
+ */
+export const HOVER_MAX_FACES = 60_000;
 
 export type StdMesh = THREE.Mesh<
   THREE.BufferGeometry,
@@ -31,6 +45,8 @@ export type StdMesh = THREE.Mesh<
 
 interface SelData {
   selected: Set<number>;
+  /** Caras del preview de hover. Vacío = no hay preview. Nunca toca `selected`. */
+  hover: Set<number>;
   adjacency: Map<number, number[]>;
   faceNormals: Float32Array;
   faceCount: number;
@@ -141,6 +157,7 @@ export class SelectionManager {
 
     this.cache.set(key, {
       selected: new Set(),
+      hover: new Set(),
       adjacency,
       faceNormals: normals,
       faceCount,
@@ -252,6 +269,112 @@ export class SelectionManager {
     return changed;
   }
 
+  /**
+   * Recolecta la región conexa por normales que cuelgue de la cara bajo el
+   * cursor, SIN modificar la selección. Es la base de `region()` (al pintar) y
+   * del preview de hover (al pasar el ratón): un solo flood fill, dos usos.
+   *
+   * `maxFaces` acota el trabajo: en mallas grandes la región entera puede
+   * superar el presupuesto de un frame (ver `HOVER_MAX_FACES`).
+   */
+  private collectRegion(
+    mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>,
+    camera: THREE.Camera,
+    ndc: THREE.Vector2,
+    maxAngleDeg: number,
+    maxFaces: number,
+  ): Set<number> {
+    const data = this.cache.get(mesh.uuid);
+    const out = new Set<number>();
+    if (!data) return out;
+    this.raycaster.setFromCamera(ndc, camera);
+    const hits = this.raycaster.intersectObject(mesh, false);
+    if (hits.length === 0) return out;
+    const startFace = (hits[0] as unknown as { faceIndex?: number }).faceIndex;
+    if (startFace === undefined) return out;
+
+    const cosLimit = Math.cos((maxAngleDeg * Math.PI) / 180);
+    const visited = new Set<number>([startFace]);
+    const queue = [startFace];
+    const n = data.faceNormals;
+    out.add(startFace);
+    while (queue.length > 0) {
+      const f = queue.pop()!;
+      const fx = n[f * 3],
+        fy = n[f * 3 + 1],
+        fz = n[f * 3 + 2];
+      for (const g of data.adjacency.get(f) ?? []) {
+        if (visited.has(g)) continue;
+        visited.add(g);
+        const dot = fx * n[g * 3] + fy * n[g * 3 + 1] + fz * n[g * 3 + 2];
+        if (dot >= cosLimit) {
+          out.add(g);
+          queue.push(g);
+        }
+      }
+      // Tope duro: antes de agotar la cola y de respeto al presupuesto.
+      if (out.size >= maxFaces || visited.size > 400000) break;
+    }
+    return out;
+  }
+
+  /**
+   * Calcula qué se pintaría con la herramienta Región en `ndc`, sin pintar
+   * nada. Devuelve las caras del preview (el hover) o `null` si el puntero no
+   * está sobre la malla.
+   *
+   * En mallas por encima de `HOVER_MAX_FACES` no se recorre la región entera
+   * (159 ms a 200k caras, según `bench-region-hover.mjs`): se devuelve solo la
+   * cara bajo el cursor, que es un raycast BVH O(1). El usuario siempre ve
+   * algo bajo el ratón; lo que pierde es el delineado de la región completa.
+   */
+  previewRegion(
+    mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>,
+    camera: THREE.Camera,
+    ndc: THREE.Vector2,
+    maxAngleDeg: number,
+  ): Set<number> | null {
+    this.ensure(mesh);
+    const data = this.cache.get(mesh.uuid);
+    if (!data) return null;
+    if (data.faceCount > HOVER_MAX_FACES) {
+      this.raycaster.setFromCamera(ndc, camera);
+      const hits = this.raycaster.intersectObject(mesh, false);
+      if (hits.length === 0) return null;
+      const fi = (hits[0] as unknown as { faceIndex?: number }).faceIndex;
+      return fi === undefined ? null : new Set([fi]);
+    }
+    const region = this.collectRegion(
+      mesh,
+      camera,
+      ndc,
+      maxAngleDeg,
+      HOVER_MAX_FACES,
+    );
+    return region.size > 0 ? region : null;
+  }
+
+  /** Fija (o limpia con `null`) el preview de hover. No toca `selected`. */
+  setHover(mesh: StdMesh, faces: Set<number> | null): boolean {
+    const data = this.cache.get(mesh.uuid);
+    if (!data) return false;
+    const next = faces ?? new Set<number>();
+    // Evita repintar cuando el preview no ha cambiado de verdad.
+    if (next.size === data.hover.size) {
+      let same = true;
+      for (const f of next) {
+        if (!data.hover.has(f)) {
+          same = false;
+          break;
+        }
+      }
+      if (same) return false;
+    }
+    data.hover = next;
+    this.refreshColors(mesh);
+    return true;
+  }
+
   /** Crece por normales adyacentes desde la cara bajo el cursor. */
   region(
     mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>,
@@ -263,18 +386,20 @@ export class SelectionManager {
     this.ensure(mesh);
     const data = this.cache.get(mesh.uuid);
     if (!data) return 0;
-    this.raycaster.setFromCamera(ndc, camera);
-    const hits = this.raycaster.intersectObject(mesh, false);
-    if (hits.length === 0) return 0;
-    const startFace = (hits[0] as unknown as { faceIndex?: number }).faceIndex;
-    if (startFace === undefined) return 0;
-
-    const cosLimit = Math.cos((maxAngleDeg * Math.PI) / 180);
-    const visited = new Set<number>([startFace]);
-    const queue = [startFace];
-    const n = data.faceNormals;
+    // El hover se descarta al pintar de verdad: la selección manda.
+    if (data.hover.size > 0) {
+      data.hover = new Set();
+    }
+    const region = this.collectRegion(
+      mesh,
+      camera,
+      ndc,
+      maxAngleDeg,
+      HOVER_MAX_FACES,
+    );
+    if (region.size === 0) return 0;
     let changed = 0;
-    const apply = (f: number) => {
+    for (const f of region) {
       const has = data.selected.has(f);
       if (!erase && !has) {
         data.selected.add(f);
@@ -284,23 +409,6 @@ export class SelectionManager {
         data.selected.delete(f);
         changed++;
       }
-    };
-    apply(startFace);
-    while (queue.length > 0) {
-      const f = queue.pop()!;
-      const fx = n[f * 3],
-        fy = n[f * 3 + 1],
-        fz = n[f * 3 + 2];
-      for (const g of data.adjacency.get(f) ?? []) {
-        if (visited.has(g)) continue;
-        visited.add(g);
-        const dot = fx * n[g * 3] + fy * n[g * 3 + 1] + fz * n[g * 3 + 2];
-        if (dot >= cosLimit) {
-          apply(g);
-          queue.push(g);
-        }
-      }
-      if (visited.size > 400000) break;
     }
     if (changed > 0) this.refreshColors(mesh);
     return changed;
@@ -497,7 +605,10 @@ export class SelectionManager {
   }
 
   clearAll() {
-    for (const [, d] of this.cache) d.selected.clear();
+    for (const [, d] of this.cache) {
+      d.selected.clear();
+      d.hover = new Set();
+    }
   }
 
   refreshColors(
@@ -512,6 +623,9 @@ export class SelectionManager {
     const c = new THREE.Color();
     for (let f = 0; f < data.faceCount; f++) {
       c.setRGB(1, 1, 1);
+      // El hover va DEBAJO de la selección: si la cara ya está pintada, manda
+      // el naranja y el preview no parpadea al hacer clic.
+      if (data.hover.size > 0 && data.hover.has(f)) c.copy(HOVER);
       if (data.selected.has(f)) c.copy(HIGHLIGHT);
       if (index) {
         for (let k = 0; k < 3; k++) {
