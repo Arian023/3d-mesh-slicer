@@ -53,6 +53,28 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   para selección, adyacencia y `triVerts`.
 - `shapecast` con `intersectsBounds`/`intersectsTriangle` para el pincel esférico;
   para el resto basta iterar caras (100–200k caras son aceptables en un evento).
+- **`smooth()` y el criterio de erosión:** «Suavizar» es erosión de la
+  selección, una capa de borde por pasada. El criterio correcto es
+  `selNeigh <= 2` (la cara conserva alguna arista sin compartir con otra
+  seleccionada). El `<= 1` original **parecía funcionar pero era casi inerte**:
+  solo pelaba esquinas sueltas y a la segunda pasada quitaba 1 cara. Medido
+  sobre un casquete de esfera (2976 caras, 1488 seleccionadas), Junta
+  1/2/3/5/10 quita: `<=1` → 49, 50, 50, 50, 50 · `<=2` → 125, 246, 363, 585,
+  1070 (~120 por pasada, monótono). Sin selección **no hay borde** y `smooth`
+  no quita nada: probar con la región completa da 0 y parece un bug.
+
+## Verificación headless de la lógica geométrica
+
+- Node 22.6+ carga los `.ts` del repo **sin transpilar** con
+  `node --experimental-strip-types`, siempre que el módulo solo importe
+  paquetes de `node_modules` (sin imports relativos con extensión `.js`).
+  `selection.ts` cumple; `manifold.ts` y `engine.ts` no (importan `./engine.js`).
+- Para los que no cumplen: `node_modules/.bin/esbuild` (viene con Vite)
+  permite empaquetarlos a un `.mjs` temporal.
+- Un script de verificación debe **importar el módulo real**, no reimplementar
+  su lógica: al reimplementarla se puede "validar" un criterio y que luego el
+  de verdad sea otro.
+- Los scripts de verificación viven en `scripts/*.mjs` y son parte del repo.
 
 ## m3-svelte 7.x + Vite
 

@@ -22,12 +22,16 @@
   import iconFill from "@ktibow/iconset-material-symbols/format-color-fill";
   import iconInvert from "@ktibow/iconset-material-symbols/invert-colors";
   import iconDeselect from "@ktibow/iconset-material-symbols/deselect";
+  // `data_array`/`call_split` NO existen en este iconset (ver .ai/RULES.md);
+  // `schema` es lo más cercano a "descomponer en partes".
+  import iconSeparate from "@ktibow/iconset-material-symbols/schema";
   import SliderRow from "./SliderRow.svelte";
   import { appState, DEFAULTS, type UiTab } from "../lib/stores.svelte.js";
   import { setTransformMode, setSelectionMode } from "../lib/modes.js";
   import {
     splitActiveByPlane,
     createTenonJoint,
+    separatePieces,
   } from "../lib/three/manifold.js";
   import { history } from "../lib/history.svelte.js";
   import type { ThreeEngine } from "../lib/three/engine.js";
@@ -100,6 +104,39 @@
       const msg = err instanceof Error ? err.message : String(err);
       appState.statusMessage = `Encastre fallido: ${msg}`;
       snackbar(`Encastre fallido: ${msg}`, undefined, true);
+    } finally {
+      appState.busy = false;
+      appState.busyLabel = "";
+    }
+  }
+
+  async function separate() {
+    if (!engine || appState.busy) return;
+    history.checkpoint(engine, "Separar piezas");
+    appState.busy = true;
+    appState.busyLabel = "Analizando sólidos…";
+    try {
+      const res = await separatePieces(engine, (label) => {
+        appState.busyLabel = label;
+      });
+      if (res.count <= 1) {
+        appState.statusMessage = "La pieza ya era un único sólido.";
+        snackbar(
+          "Nada que separar: la pieza es un solo sólido",
+          undefined,
+          true,
+        );
+        return;
+      }
+      // Comprobación de integridad: separar no debe perder material.
+      const drift =
+        Math.abs(res.volumeAfter - res.volumeBefore) / res.volumeBefore;
+      appState.statusMessage = `Separadas ${res.count} piezas (volumen ${(drift * 100).toFixed(3)}% de diferencia).`;
+      snackbar(`Separadas ${res.count} piezas`, undefined, true);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      appState.statusMessage = `No se pudo separar: ${msg}`;
+      snackbar(`No se pudo separar: ${msg}`, undefined, true);
     } finally {
       appState.busy = false;
       appState.busyLabel = "";
@@ -466,6 +503,25 @@
             onclick={() => void createJoint()}
           >
             Crear encastre
+          </Button>
+        </div>
+
+        <div class="row label">Reparar</div>
+        <p class="hint">
+          Some modelos traen varias partes sueltas en un solo archivo (cabeza,
+          patas, cuerpo) y eso rompe los cortes. «Separar piezas» las divide en
+          sólidos independientes.
+        </p>
+        <div class="row">
+          <Button
+            variant="outlined"
+            iconType="full"
+            disabled={appState.pieces.length === 0 || appState.busy}
+            title="Separar la pieza en sus sólidos independientes"
+            onclick={() => void separate()}
+          >
+            <Icon icon={iconSeparate} />
+            Separar piezas
           </Button>
         </div>
       </div>

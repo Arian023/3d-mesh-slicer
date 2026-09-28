@@ -405,3 +405,82 @@ export async function createTenonJoint(
 
   return { pocketName: pocketPiece.name, pinName: `${baseName} ◆ macho` };
 }
+
+// ---------------------------------------------------------------------------
+// Fase 9: separar una malla en sus sólidos componentes (`decompose`).
+// ---------------------------------------------------------------------------
+
+export interface SeparateResult {
+  /** Nº de sólidos encontrados. 1 = la pieza ya era un único sólido. */
+  count: number;
+  /** Nombres de las piezas creadas (la original se llama igual que la base). */
+  names: string[];
+  /** Volumen total antes y después, para verificar que no se pierde material. */
+  volumeBefore: number;
+  volumeAfter: number;
+}
+
+/**
+ * Separa la pieza activa en sus sólidos topológicamente independientes.
+ *
+ * Resuelve el caso de los flexis: cabeza, patas y cuerpo llegan como objetos
+ * separados dentro de un único archivo, y Manifold los trata como un solo
+ * sólido, así que los booleanos fallan. `decompose()` los devuelve sueltos.
+ *
+ * Conserva la transformación de mundo (los sólidos se calculan en coordenadas
+ * de mundo y las piezas nuevas nacen con identidad, como el resto de
+ * operaciones). No hace nada si la pieza ya es un único sólido.
+ */
+export async function separatePieces(
+  engine: ThreeEngine,
+  onProgress: (label: string) => void,
+): Promise<SeparateResult> {
+  const src = engine.getActiveMesh();
+  if (!src) throw new Error("No hay pieza activa.");
+  const srcPiece = engine.pieces.find((p) => p.id === engine.activePieceId);
+
+  onProgress("Cargando motor geométrico…");
+  const mod = await manifold();
+  await new Promise((r) => setTimeout(r, 30));
+
+  onProgress("Analizando sólidos…");
+  await new Promise((r) => setTimeout(r, 10));
+  const baked = bakedWorldGeometry(src);
+  const m = geometryToManifold(mod, baked);
+  const volumeBefore = m.volume();
+
+  const parts = m.decompose();
+  if (parts.length <= 1) {
+    return {
+      count: 1,
+      names: [],
+      volumeBefore,
+      volumeAfter: volumeBefore,
+    };
+  }
+
+  onProgress(`Separando ${parts.length} sólidos…`);
+  await new Promise((r) => setTimeout(r, 10));
+
+  // Orden estable: de mayor a menor volumen, para que la lista de piezas sea
+  // predecible (la cabeza suele ser la más grande, las patas las pequeñas).
+  const ordered = [...parts].sort((a, b) => b.volume() - a.volume());
+
+  const baseName = srcPiece?.name.replace(/\.(stl|3mf|obj)$/i, "") ?? "pieza";
+  const color = srcPiece?.color ?? "#6750a4";
+  engine.removePiece(srcPiece?.id ?? engine.activePieceId!);
+
+  const names: string[] = [];
+  let volumeAfter = 0;
+  for (let i = 0; i < ordered.length; i++) {
+    const vol = ordered[i].volume();
+    volumeAfter += vol;
+    const geo = manifoldToGeometry(ordered[i]);
+    const name = `${baseName} · ${i + 1}/${ordered.length}`;
+    await engine.addGeometry(geo, name, color);
+    names.push(name);
+  }
+  if (names.length > 0) engine.setActivePiece(engine.pieces[0].id);
+
+  return { count: ordered.length, names, volumeBefore, volumeAfter };
+}
