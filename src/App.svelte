@@ -293,6 +293,7 @@
   .top-actions {
     display: flex;
     gap: 0.1rem;
+    margin-left: auto;
     flex-shrink: 0;
     align-items: center;
   }
@@ -316,7 +317,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    flex: 1 1 auto;
+    flex: 0 1 auto;
   }
   .busy {
     max-width: 560px;

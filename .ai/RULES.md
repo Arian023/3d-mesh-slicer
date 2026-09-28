@@ -118,9 +118,10 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   fila vecina. Usar filas propias (`.item` flex, altura auto, ellipsis,
   acciones con `margin-left: auto`). Verificado con captura: nombres 3MF largos
   + 4 iconos ya no se solapan.
-- Topbar: el estado (`topstatus`) va ANTES del grupo derecho con `flex: 1` y
-  ellipsis; los iconos (deshacer/rehacer/exportar) quedan anclados a la derecha
-  y no se desplazan con la longitud del mensaje.
+- Topbar: el estado (`topstatus`) va ANTES del grupo derecho, que lleva
+  `margin-left: auto` (anclaje real a la derecha; solo `flex: 1` en el estado NO
+  basta: sin el margen los iconos quedan junto al grupo izquierdo). Orden:
+  marca, importar/ver, estado (ellipsis), deshacer/rehacer/exportar.
 - `pieceCounter` se incrementa SOLO en `addGeometry` (los loaders 3MF/OBJ no
   deben pre-incrementar: causaba saltos pieza-10/12/14/16). `clear()` reinicia a
   0; `restoreSnapshot` lo vuelve a subir (seguro con Deshacer). El id interno
