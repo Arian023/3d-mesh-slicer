@@ -1,23 +1,27 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { Snackbar, LinearProgress, Button, Icon, snackbar } from 'm3-svelte';
-  import iconUndo from '@ktibow/iconset-material-symbols/undo';
-  import iconRedo from '@ktibow/iconset-material-symbols/redo';
-  import iconUpload from '@ktibow/iconset-material-symbols/upload';
-  import iconFit from '@ktibow/iconset-material-symbols/fit-screen';
-  import iconCenter from '@ktibow/iconset-material-symbols/filter-center-focus';
-  import iconExportActive from '@ktibow/iconset-material-symbols/download';
-  import iconExportAll from '@ktibow/iconset-material-symbols/output';
-  import iconInfo from '@ktibow/iconset-material-symbols/info';
-  import Viewport3D from './components/Viewport3D.svelte';
-  import ControlPanel from './components/ControlPanel.svelte';
-  import PieceList from './components/PieceList.svelte';
-  import { appState } from './lib/stores.svelte.js';
-  import { history } from './lib/history.svelte.js';
-  import { setTransformMode, setSelectionMode, clearModes } from './lib/modes.js';
-  import { exportPiece, exportAll } from './lib/three/export.js';
-  import { hasSeenTour, startTour, isTourActive } from './lib/tour.js';
-  import type { ThreeEngine } from './lib/three/engine.js';
+  import { onMount } from "svelte";
+  import { Snackbar, LinearProgress, Button, Icon, snackbar } from "m3-svelte";
+  import iconUndo from "@ktibow/iconset-material-symbols/undo";
+  import iconRedo from "@ktibow/iconset-material-symbols/redo";
+  import iconUpload from "@ktibow/iconset-material-symbols/upload";
+  import iconFit from "@ktibow/iconset-material-symbols/fit-screen";
+  import iconCenter from "@ktibow/iconset-material-symbols/filter-center-focus";
+  import iconExportActive from "@ktibow/iconset-material-symbols/download";
+  import iconExportAll from "@ktibow/iconset-material-symbols/output";
+  import iconInfo from "@ktibow/iconset-material-symbols/info";
+  import Viewport3D from "./components/Viewport3D.svelte";
+  import ControlPanel from "./components/ControlPanel.svelte";
+  import PieceList from "./components/PieceList.svelte";
+  import { appState } from "./lib/stores.svelte.js";
+  import { history } from "./lib/history.svelte.js";
+  import {
+    setTransformMode,
+    setSelectionMode,
+    clearModes,
+  } from "./lib/modes.js";
+  import { exportPiece, exportAll } from "./lib/three/export.js";
+  import { hasSeenTour, startTour, isTourActive } from "./lib/tour.js";
+  import type { ThreeEngine } from "./lib/three/engine.js";
 
   let engine = $state<ThreeEngine | null>(null);
   let viewportRef = $state<{ openFileDialog: () => void } | null>(null);
@@ -49,13 +53,13 @@
   }
 
   function onSplitKey(e: KeyboardEvent) {
-    if (e.key === 'ArrowLeft') {
+    if (e.key === "ArrowLeft") {
       e.preventDefault();
       sideWidth = clampSide(sideWidth + 8);
-    } else if (e.key === 'ArrowRight') {
+    } else if (e.key === "ArrowRight") {
       e.preventDefault();
       sideWidth = clampSide(sideWidth - 8);
-    } else if (e.key === 'Home') {
+    } else if (e.key === "Home") {
       e.preventDefault();
       sideWidth = SIDE_DEFAULT;
     }
@@ -64,38 +68,42 @@
   function undo() {
     if (!engine || !history.canUndo) return;
     const label = history.undo(engine);
-    appState.statusMessage = label ? `Deshecho: ${label}` : 'Deshecho';
+    appState.statusMessage = label ? `Deshecho: ${label}` : "Deshecho";
   }
 
   function redo() {
     if (!engine || !history.canRedo) return;
     const label = history.redo(engine);
-    appState.statusMessage = label ? `Rehecho: ${label}` : 'Rehecho';
+    appState.statusMessage = label ? `Rehecho: ${label}` : "Rehecho";
   }
 
   // Desplegable de historial (sutil): salta a un punto con Deshacer/Rehacer
   // múltiples. Tras saltar vuelve a mostrar el estado actual.
-  let historySel = $state('current');
+  let historySel = $state("current");
 
   function jumpHistory() {
     const v = historySel;
-    historySel = 'current';
-    if (!engine || v === 'current') return;
-    const sep = v.lastIndexOf(':');
+    historySel = "current";
+    if (!engine || v === "current") return;
+    const sep = v.lastIndexOf(":");
     const kind = v.slice(0, sep);
     const idx = Number(v.slice(sep + 1));
     if (!Number.isInteger(idx)) return;
-    if (kind === 'u') {
+    if (kind === "u") {
       const res = history.undoTo(engine, idx);
       if (res) {
         appState.statusMessage =
-          res.steps === 1 ? `Deshecho: ${res.label}` : `Deshecho ×${res.steps} hasta: ${res.label}`;
+          res.steps === 1
+            ? `Deshecho: ${res.label}`
+            : `Deshecho ×${res.steps} hasta: ${res.label}`;
       }
-    } else if (kind === 'r') {
+    } else if (kind === "r") {
       const res = history.redoTo(engine, idx);
       if (res) {
         appState.statusMessage =
-          res.steps === 1 ? `Rehecho: ${res.label}` : `Rehecho ×${res.steps} hasta: ${res.label}`;
+          res.steps === 1
+            ? `Rehecho: ${res.label}`
+            : `Rehecho ×${res.steps} hasta: ${res.label}`;
       }
     }
   }
@@ -107,7 +115,7 @@
 
   function centerPivot() {
     if (!engine?.getActiveMesh()) return;
-    history.checkpoint(engine, 'Centrar pívot');
+    history.checkpoint(engine, "Centrar pívot");
     engine.centerPivot();
   }
 
@@ -120,29 +128,37 @@
       appState.statusMessage = `Exportado ${filename}`;
       snackbar(`Exportado ${filename}`, undefined, true);
     } catch (err) {
-      snackbar(`Exportación fallida: ${err instanceof Error ? err.message : err}`, undefined, true);
+      snackbar(
+        `Exportación fallida: ${err instanceof Error ? err.message : err}`,
+        undefined,
+        true,
+      );
     }
   }
 
   async function exportEverything() {
     if (!engine || appState.busy) return;
     appState.busy = true;
-    appState.busyLabel = 'Exportando STL…';
+    appState.busyLabel = "Exportando STL…";
     try {
       const names = await exportAll(engine);
       appState.statusMessage = `Exportadas ${names.length} piezas`;
       snackbar(`Exportadas ${names.length} piezas`, undefined, true);
     } catch (err) {
-      snackbar(`Exportación fallida: ${err instanceof Error ? err.message : err}`, undefined, true);
+      snackbar(
+        `Exportación fallida: ${err instanceof Error ? err.message : err}`,
+        undefined,
+        true,
+      );
     } finally {
       appState.busy = false;
-      appState.busyLabel = '';
+      appState.busyLabel = "";
     }
   }
 
   onMount(() => {
     try {
-      const saved = Number(localStorage.getItem('mesh-slicer:side-width'));
+      const saved = Number(localStorage.getItem("mesh-slicer:side-width"));
       if (Number.isFinite(saved)) sideWidth = clampSide(saved);
     } catch {
       /* almacenamiento no disponible: se usa el ancho por defecto */
@@ -153,24 +169,28 @@
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       const typing =
-        !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+        !!t &&
+        (t.tagName === "INPUT" ||
+          t.tagName === "TEXTAREA" ||
+          t.tagName === "SELECT" ||
+          t.isContentEditable);
       if (typing) return;
       const mod = e.ctrlKey || e.metaKey;
       if (mod) {
         const k = e.key.toLowerCase();
-        if (k === 'z' && !e.shiftKey) {
+        if (k === "z" && !e.shiftKey) {
           e.preventDefault();
           undo();
-        } else if (k === 'y' || (k === 'z' && e.shiftKey)) {
+        } else if (k === "y" || (k === "z" && e.shiftKey)) {
           e.preventDefault();
           redo();
-        } else if (k === 'o') {
+        } else if (k === "o") {
           e.preventDefault();
           viewportRef?.openFileDialog();
-        } else if (k === 's') {
+        } else if (k === "s") {
           e.preventDefault();
           void exportEverything();
-        } else if (k === 'e') {
+        } else if (k === "e") {
           e.preventDefault();
           exportActive();
         }
@@ -178,53 +198,71 @@
       }
       if (e.altKey) return;
       switch (e.key.toLowerCase()) {
-        case 'v':
-        case '1':
-          setTransformMode(engine, appState.transformMode === 'translate' ? null : 'translate');
+        case "v":
+        case "1":
+          setTransformMode(
+            engine,
+            appState.transformMode === "translate" ? null : "translate",
+          );
           break;
-        case 'r':
-        case '2':
-          setTransformMode(engine, appState.transformMode === 'rotate' ? null : 'rotate');
+        case "r":
+        case "2":
+          setTransformMode(
+            engine,
+            appState.transformMode === "rotate" ? null : "rotate",
+          );
           break;
-        case 's':
-        case '3':
-          setTransformMode(engine, appState.transformMode === 'scale' ? null : 'scale');
+        case "s":
+        case "3":
+          setTransformMode(
+            engine,
+            appState.transformMode === "scale" ? null : "scale",
+          );
           break;
-        case 'b':
-        case '4':
-          setSelectionMode(engine, appState.selectionMode === 'brush' ? null : 'brush');
+        case "b":
+        case "4":
+          setSelectionMode(
+            engine,
+            appState.selectionMode === "brush" ? null : "brush",
+          );
           break;
-        case 'w':
-        case '5':
-          setSelectionMode(engine, appState.selectionMode === 'region' ? null : 'region');
+        case "w":
+        case "5":
+          setSelectionMode(
+            engine,
+            appState.selectionMode === "region" ? null : "region",
+          );
           break;
-        case 'l':
-        case '6':
-          setSelectionMode(engine, appState.selectionMode === 'lasso' ? null : 'lasso');
+        case "l":
+        case "6":
+          setSelectionMode(
+            engine,
+            appState.selectionMode === "lasso" ? null : "lasso",
+          );
           break;
-        case 'f':
+        case "f":
           frameActive();
           break;
-        case 'c':
+        case "c":
           centerPivot();
           break;
-        case 'h':
-        case '?':
+        case "h":
+        case "?":
           if (!isTourActive()) startTour();
           break;
-        case 'escape':
+        case "escape":
           clearModes(engine);
           break;
       }
     };
-    window.addEventListener('keydown', onKey);
+    window.addEventListener("keydown", onKey);
     // Tour de bienvenida: solo en la primera visita (persistido en
     // localStorage). Se reabre con el botón (?) o con H.
     const tourTimer = window.setTimeout(() => {
       if (!hasSeenTour() && !isTourActive()) startTour();
     }, 700);
     return () => {
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener("keydown", onKey);
       window.clearTimeout(tourTimer);
     };
   });
@@ -233,7 +271,7 @@
   // `window.resize`, así que hay que avisarle tras cada cambio).
   $effect(() => {
     try {
-      localStorage.setItem('mesh-slicer:side-width', String(sideWidth));
+      localStorage.setItem("mesh-slicer:side-width", String(sideWidth));
     } catch {
       /* sin almacenamiento: el ajuste sigue funcionando en la sesión */
     }
@@ -247,7 +285,9 @@
       <span class="dot"></span>
       <div>
         <div class="title">3D Mesh Slicer</div>
-        <div class="subtitle">Corte y encastre para impresión 3D · STL · 3MF · OBJ</div>
+        <div class="subtitle">
+          Corte y encastre para impresión 3D · STL · 3MF · OBJ
+        </div>
       </div>
     </div>
     <div class="top-actions left" data-tour="upload">
@@ -296,47 +336,65 @@
           (futuro disponible → presente → pasado). -->
         {#if history.redoStack.length > 0}
           <optgroup label="Rehacer hasta">
-            {#each [...history.redoStack].map((e, i) => ({ e, i })).reverse() as { e, i } (i)}
+            {#each [...history.redoStack]
+              .map((e, i) => ({ e, i }))
+              .reverse() as { e, i } (i)}
               <option value="r:{i}">Rehacer: {e.label}</option>
             {/each}
           </optgroup>
         {/if}
         {#if history.undoStack.length > 0}
           <optgroup label="Deshacer hasta">
-            {#each [...history.undoStack].map((e, i) => ({ e, i })).reverse() as { e, i } (i)}
+            {#each [...history.undoStack]
+              .map((e, i) => ({ e, i }))
+              .reverse() as { e, i } (i)}
               <option value="u:{i}">Deshacer: {e.label}</option>
             {/each}
           </optgroup>
         {/if}
       </select>
-      <Button variant="text" iconType="full" title="Deshacer (Ctrl+Z)" aria-label="Deshacer" disabled={!history.canUndo} onclick={undo}>
+      <Button
+        variant="text"
+        iconType="full"
+        title="Deshacer (Ctrl+Z)"
+        aria-label="Deshacer"
+        disabled={!history.canUndo}
+        onclick={undo}
+      >
         <Icon icon={iconUndo} />
       </Button>
-      <Button variant="text" iconType="full" title="Rehacer (Ctrl+Y)" aria-label="Rehacer" disabled={!history.canRedo} onclick={redo}>
+      <Button
+        variant="text"
+        iconType="full"
+        title="Rehacer (Ctrl+Y)"
+        aria-label="Rehacer"
+        disabled={!history.canRedo}
+        onclick={redo}
+      >
         <Icon icon={iconRedo} />
       </Button>
       <span class="divider" role="separator"></span>
       <span class="tour-anchor" data-tour="export">
-      <Button
-        variant="text"
-        iconType="full"
-        title="Exportar pieza activa (Ctrl+E)"
-        aria-label="Exportar pieza activa"
-        disabled={appState.pieces.length === 0 || appState.busy}
-        onclick={() => exportActive()}
-      >
-        <Icon icon={iconExportActive} />
-      </Button>
-      <Button
-        variant="text"
-        iconType="full"
-        title="Exportar todas las piezas (Ctrl+S)"
-        aria-label="Exportar todas las piezas"
-        disabled={appState.pieces.length === 0 || appState.busy}
-        onclick={() => void exportEverything()}
-      >
-        <Icon icon={iconExportAll} />
-      </Button>
+        <Button
+          variant="text"
+          iconType="full"
+          title="Exportar pieza activa (Ctrl+E)"
+          aria-label="Exportar pieza activa"
+          disabled={appState.pieces.length === 0 || appState.busy}
+          onclick={() => exportActive()}
+        >
+          <Icon icon={iconExportActive} />
+        </Button>
+        <Button
+          variant="text"
+          iconType="full"
+          title="Exportar todas las piezas (Ctrl+S)"
+          aria-label="Exportar todas las piezas"
+          disabled={appState.pieces.length === 0 || appState.busy}
+          onclick={() => void exportEverything()}
+        >
+          <Icon icon={iconExportAll} />
+        </Button>
       </span>
       <span class="divider" role="separator"></span>
       <Button
@@ -352,7 +410,9 @@
   </header>
 
   {#if appState.busy}
-    <div class="busy"><LinearProgress percent={50} title={appState.busyLabel || 'Procesando'} /></div>
+    <div class="busy">
+      <LinearProgress percent={50} title={appState.busyLabel || "Procesando"} />
+    </div>
   {/if}
 
   <main class="layout" style:--side-w="{sideWidth}px">

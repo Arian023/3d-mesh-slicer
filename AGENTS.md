@@ -41,10 +41,11 @@ After completing the code, ask the user if they want a playground link. Only cal
   (`node_modules/.../*.d.ts`) antes de afirmar cómo funciona una API. La
   documentación del plan puede estar desactualizada (ej.: nombre del paquete
   Manifold, método `subtract` vs `difference`).
-- **Verificación por ejecución:** `pnpm check` + `pnpm build` deben pasar antes de
-  cada commit. La lógica geométrica/CPU se valida con scripts headless de Node
-  siempre que sea posible (three y manifold-3d no necesitan DOM); exige números
-  (volúmenes, nº de tris, vértices antes/después), no impresiones.
+- **Verificación por ejecución:** `pnpm check` + `pnpm build` + `pnpm lint`
+  (ESLint + Prettier) deben pasar antes de cada commit. La lógica geométrica/CPU
+  se valida con scripts headless de Node siempre que sea posible (three y
+  manifold-3d no necesitan DOM); exige números (volúmenes, nº de tris, vértices
+  antes/después), no impresiones.
 - **Cambios pequeños y reversibles:** un commit conventional por unidad de trabajo
   (`feat(faseN)`, `fix`, `chore`, `docs`). Tras ediciones con reemplazo exacto,
   relee la zona editada: un `oldString` que termina en salto de línea puede unir

@@ -1,14 +1,14 @@
 <script lang="ts">
-  import { Icon, Button, Card, snackbar } from 'm3-svelte';
-  import iconVisibility from '@ktibow/iconset-material-symbols/visibility';
-  import iconVisibilityOff from '@ktibow/iconset-material-symbols/visibility-off';
-  import iconDelete from '@ktibow/iconset-material-symbols/delete';
-  import iconDownload from '@ktibow/iconset-material-symbols/download';
-  import iconFilterAlt from '@ktibow/iconset-material-symbols/filter-alt';
-  import { appState } from '../lib/stores.svelte.js';
-  import { history } from '../lib/history.svelte.js';
-  import { exportPiece } from '../lib/three/export.js';
-  import type { ThreeEngine } from '../lib/three/engine.js';
+  import { Icon, Button, Card, snackbar } from "m3-svelte";
+  import iconVisibility from "@ktibow/iconset-material-symbols/visibility";
+  import iconVisibilityOff from "@ktibow/iconset-material-symbols/visibility-off";
+  import iconDelete from "@ktibow/iconset-material-symbols/delete";
+  import iconDownload from "@ktibow/iconset-material-symbols/download";
+  import iconFilterAlt from "@ktibow/iconset-material-symbols/filter-alt";
+  import { appState } from "../lib/stores.svelte.js";
+  import { history } from "../lib/history.svelte.js";
+  import { exportPiece } from "../lib/three/export.js";
+  import type { ThreeEngine } from "../lib/three/engine.js";
 
   let { engine }: { engine: ThreeEngine | null } = $props();
 
@@ -51,7 +51,7 @@
 
   function remove(id: string) {
     if (!engine) return;
-    history.checkpoint(engine, 'Eliminar pieza');
+    history.checkpoint(engine, "Eliminar pieza");
     engine.removePiece(id);
     if (isolatedId === id) isolatedId = null;
   }
@@ -62,7 +62,11 @@
       const filename = exportPiece(engine, id);
       snackbar(`Exportado ${filename}`, undefined, true);
     } catch (err) {
-      snackbar(`Exportación fallida: ${err instanceof Error ? err.message : err}`, undefined, true);
+      snackbar(
+        `Exportación fallida: ${err instanceof Error ? err.message : err}`,
+        undefined,
+        true,
+      );
     }
   }
 
@@ -97,14 +101,16 @@
             onclick={() => select(piece.id)}
           >
             <span class="name">{piece.name}</span>
-            <span class="meta">{piece.triangleCount.toLocaleString('es')} tris</span>
+            <span class="meta"
+              >{piece.triangleCount.toLocaleString("es")} tris</span
+            >
           </button>
           <div class="actions">
             <Button
               variant="text"
               iconType="full"
-              title={piece.visible ? 'Ocultar' : 'Mostrar'}
-              aria-label={piece.visible ? 'Ocultar pieza' : 'Mostrar pieza'}
+              title={piece.visible ? "Ocultar" : "Mostrar"}
+              aria-label={piece.visible ? "Ocultar pieza" : "Mostrar pieza"}
               onclick={() => toggleVisible(piece.id)}
             >
               <Icon icon={piece.visible ? iconVisibility : iconVisibilityOff} />
@@ -213,7 +219,7 @@
   .actions :global(.m3-container) {
     padding: 0 0.35rem;
   }
-  input[type='color'] {
+  input[type="color"] {
     width: 1.75rem;
     height: 1.75rem;
     flex-shrink: 0;

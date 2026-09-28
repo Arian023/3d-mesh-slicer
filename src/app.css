@@ -9,7 +9,7 @@
 }
 
 :root {
-  --m3-font: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --m3-font: system-ui, "Segoe UI", Roboto, sans-serif;
 
   /* --- Light scheme (M3 baseline) --- */
   --m3c-primary: #6750a4;

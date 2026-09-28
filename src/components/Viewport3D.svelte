@@ -1,12 +1,14 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { ThreeEngine } from '../lib/three/engine.js';
-  import { triangleCount } from '../lib/three/engine.js';
-  import { appState } from '../lib/stores.svelte.js';
-  import { history } from '../lib/history.svelte.js';
-  import type { SceneSnapshot } from '../lib/history.svelte.js';
+  import { onMount } from "svelte";
+  import { ThreeEngine } from "../lib/three/engine.js";
+  import { triangleCount } from "../lib/three/engine.js";
+  import { appState } from "../lib/stores.svelte.js";
+  import { history } from "../lib/history.svelte.js";
+  import type { SceneSnapshot } from "../lib/history.svelte.js";
 
-  let { engine = $bindable<ThreeEngine | null>(null) }: { engine: ThreeEngine | null } = $props();
+  let {
+    engine = $bindable<ThreeEngine | null>(null),
+  }: { engine: ThreeEngine | null } = $props();
 
   let container: HTMLDivElement;
   let fileInput: HTMLInputElement;
@@ -17,12 +19,13 @@
   let lastSyncActive: string | null = null;
   // Trazo en curso: el estado previo solo entra al historial si el trazo
   // cambió la selección (evita clonar geometría por clics que no pintan).
-  let pendingSel: { snap: SceneSnapshot; count: number; label: string } | null = null;
+  let pendingSel: { snap: SceneSnapshot; count: number; label: string } | null =
+    null;
 
   function selGestureLabel(): string {
-    if (appState.selectionMode === 'region') return 'Región';
-    if (appState.selectionMode === 'lasso') return 'Lazo';
-    return 'Pincel';
+    if (appState.selectionMode === "region") return "Región";
+    if (appState.selectionMode === "lasso") return "Lazo";
+    return "Pincel";
   }
 
   function syncPieces() {
@@ -47,7 +50,7 @@
     if (!engine) return;
     const list = Array.from(files);
     if (list.length === 0) return;
-    history.checkpoint(engine, 'Importar modelo');
+    history.checkpoint(engine, "Importar modelo");
     appState.isLoadingModel = true;
     try {
       for (const f of list) await engine.loadModelFile(f);
@@ -72,18 +75,27 @@
     if (!mesh) return;
     const ndc = engine.ndcFromEvent(e);
     const erase = e.altKey;
-    if (appState.selectionMode === 'brush') {
+    if (appState.selectionMode === "brush") {
       const r = engine.brushRadiusWorld(appState.brushSize / 60);
       engine.selection.brush(mesh, engine.camera, ndc, r, erase);
       refreshCount();
-    } else if (appState.selectionMode === 'region' && e.type === 'pointerdown') {
-      engine.selection.region(mesh, engine.camera, ndc, appState.regionAngle, erase);
+    } else if (
+      appState.selectionMode === "region" &&
+      e.type === "pointerdown"
+    ) {
+      engine.selection.region(
+        mesh,
+        engine.camera,
+        ndc,
+        appState.regionAngle,
+        erase,
+      );
       refreshCount();
     }
   }
 
   function drawLasso() {
-    const ctx = lassoCanvas.getContext('2d');
+    const ctx = lassoCanvas.getContext("2d");
     if (!ctx) return;
     const rect = lassoCanvas.getBoundingClientRect();
     lassoCanvas.width = rect.width;
@@ -94,11 +106,11 @@
     ctx.moveTo(lassoPoints[0].x, lassoPoints[0].y);
     for (const p of lassoPoints) ctx.lineTo(p.x, p.y);
     ctx.closePath();
-    ctx.strokeStyle = '#ff5a2a';
+    ctx.strokeStyle = "#ff5a2a";
     ctx.lineWidth = 2;
     ctx.setLineDash([6, 4]);
     ctx.stroke();
-    ctx.fillStyle = 'rgba(255, 90, 42, 0.08)';
+    ctx.fillStyle = "rgba(255, 90, 42, 0.08)";
     ctx.fill();
   }
 
@@ -116,13 +128,15 @@
     // Gancho solo-DEV para verificación por CDP (posiciones, selección).
     // En producción (`vite build`) `import.meta.env.DEV` es false y no se expone.
     if (import.meta.env.DEV) {
-      (window as unknown as { __slicerEngine?: ThreeEngine }).__slicerEngine = eng;
+      (window as unknown as { __slicerEngine?: ThreeEngine }).__slicerEngine =
+        eng;
     }
     syncPieces();
 
     const onDragOver = (e: DragEvent) => {
       e.preventDefault();
-      if (e.dataTransfer?.types.includes('Files')) appState.isDraggingFile = true;
+      if (e.dataTransfer?.types.includes("Files"))
+        appState.isDraggingFile = true;
     };
     const onDragLeave = () => (appState.isDraggingFile = false);
     const onDrop = async (e: DragEvent) => {
@@ -135,7 +149,8 @@
       if (!engine || !appState.selectionMode) return;
       if (e.button !== 0 || !e.target) return;
       const target = e.target as HTMLElement;
-      if (target !== engine.renderer.domElement && target !== lassoCanvas) return;
+      if (target !== engine.renderer.domElement && target !== lassoCanvas)
+        return;
       const mesh = engine.getActiveMesh();
       if (!mesh) return;
       engine.selection.ensure(mesh);
@@ -147,21 +162,23 @@
       painting = true;
       engine.orbit.enabled = false;
       engine.transform.detach();
-      if (appState.selectionMode === 'lasso') {
+      if (appState.selectionMode === "lasso") {
         lassoPoints = [canvasPos(e)];
         drawLasso();
         lassoCanvas.setPointerCapture(e.pointerId);
       } else {
         paintAt(e);
-        (engine.renderer.domElement as HTMLElement).setPointerCapture(e.pointerId);
+        (engine.renderer.domElement as HTMLElement).setPointerCapture(
+          e.pointerId,
+        );
       }
     };
     const onPointerMove = (e: PointerEvent) => {
       if (!painting || !engine) return;
-      if (appState.selectionMode === 'lasso') {
+      if (appState.selectionMode === "lasso") {
         lassoPoints.push(canvasPos(e));
         drawLasso();
-      } else if (appState.selectionMode === 'brush') {
+      } else if (appState.selectionMode === "brush") {
         paintAt(e);
       }
     };
@@ -169,12 +186,18 @@
       if (!painting || !engine) return;
       painting = false;
       engine.orbit.enabled = true;
-      if (appState.selectionMode === 'lasso' && lassoPoints.length > 2) {
+      if (appState.selectionMode === "lasso" && lassoPoints.length > 2) {
         const mesh = engine.getActiveMesh();
         if (mesh) {
           lassoPoints.push(canvasPos(e));
           const rect = lassoCanvas.getBoundingClientRect();
-          engine.selection.lasso(mesh, engine.camera, lassoPoints, rect, e.altKey);
+          engine.selection.lasso(
+            mesh,
+            engine.camera,
+            lassoPoints,
+            rect,
+            e.altKey,
+          );
           refreshCount();
         }
         lassoPoints = [];
@@ -186,28 +209,32 @@
         const now = mesh ? engine.selection.countFor(mesh) : pendingSel.count;
         if (now !== pendingSel.count) {
           history.pushSnapshot(pendingSel.snap, pendingSel.label);
-          appState.statusMessage = `${pendingSel.label}: ${now.toLocaleString('es')} caras`;
+          appState.statusMessage = `${pendingSel.label}: ${now.toLocaleString("es")} caras`;
         }
         pendingSel = null;
       }
       // Re-enganchar gizmo si había modo de transformación.
-      if (appState.transformMode) engine.setTransformMode(appState.transformMode);
+      if (appState.transformMode)
+        engine.setTransformMode(appState.transformMode);
     };
 
     // Shift+rueda ajusta el tamaño del pincel sin mover la cámara.
     const onWheel = (e: WheelEvent) => {
-      if (!e.shiftKey || appState.selectionMode !== 'brush') return;
+      if (!e.shiftKey || appState.selectionMode !== "brush") return;
       e.preventDefault();
-      appState.brushSize = Math.min(60, Math.max(1, appState.brushSize + (e.deltaY < 0 ? 2 : -2)));
+      appState.brushSize = Math.min(
+        60,
+        Math.max(1, appState.brushSize + (e.deltaY < 0 ? 2 : -2)),
+      );
     };
 
-    container.addEventListener('dragover', onDragOver);
-    container.addEventListener('dragleave', onDragLeave);
-    container.addEventListener('drop', onDrop);
-    container.addEventListener('pointerdown', onPointerDown);
-    container.addEventListener('pointermove', onPointerMove);
-    container.addEventListener('pointerup', onPointerUp);
-    container.addEventListener('wheel', onWheel, { passive: false });
+    container.addEventListener("dragover", onDragOver);
+    container.addEventListener("dragleave", onDragLeave);
+    container.addEventListener("drop", onDrop);
+    container.addEventListener("pointerdown", onPointerDown);
+    container.addEventListener("pointermove", onPointerMove);
+    container.addEventListener("pointerup", onPointerUp);
+    container.addEventListener("wheel", onWheel, { passive: false });
 
     const interval = setInterval(() => {
       if (!engine) return;
@@ -220,13 +247,13 @@
 
     return () => {
       clearInterval(interval);
-      container.removeEventListener('dragover', onDragOver);
-      container.removeEventListener('dragleave', onDragLeave);
-      container.removeEventListener('drop', onDrop);
-      container.removeEventListener('pointerdown', onPointerDown);
-      container.removeEventListener('pointermove', onPointerMove);
-      container.removeEventListener('pointerup', onPointerUp);
-      container.removeEventListener('wheel', onWheel);
+      container.removeEventListener("dragover", onDragOver);
+      container.removeEventListener("dragleave", onDragLeave);
+      container.removeEventListener("drop", onDrop);
+      container.removeEventListener("pointerdown", onPointerDown);
+      container.removeEventListener("pointermove", onPointerMove);
+      container.removeEventListener("pointerup", onPointerUp);
+      container.removeEventListener("wheel", onWheel);
       eng.dispose();
       engine = null;
     };
@@ -256,12 +283,12 @@
   {/if}
   {#if appState.selectionMode}
     <div class="mode-hint">
-      {appState.selectionMode === 'brush'
+      {appState.selectionMode === "brush"
         ? `Pincel ⌀ ${appState.brushSize} · Alt = borrar · Shift+rueda = tamaño`
-        : appState.selectionMode === 'region'
+        : appState.selectionMode === "region"
           ? `Región ±${appState.regionAngle}° · Alt = borrar`
-          : 'Lazo · arrastra para encerrar · Alt = borrar'}
-      · {appState.selectedCount.toLocaleString('es')} caras
+          : "Lazo · arrastra para encerrar · Alt = borrar"}
+      · {appState.selectedCount.toLocaleString("es")} caras
     </div>
   {/if}
 </div>
@@ -275,7 +302,7 @@
   onchange={(e) => {
     const t = e.currentTarget;
     if (t.files) void handleFiles(t.files);
-    t.value = '';
+    t.value = "";
   }}
 />
 
@@ -286,7 +313,11 @@
     min-height: 0;
     min-width: 0;
     background:
-      radial-gradient(1200px 600px at 30% 10%, rgba(103, 80, 164, 0.14), transparent),
+      radial-gradient(
+        1200px 600px at 30% 10%,
+        rgba(103, 80, 164, 0.14),
+        transparent
+      ),
       var(--m3c-surface-container-low);
     border-radius: var(--m3-shape-large);
     overflow: hidden;

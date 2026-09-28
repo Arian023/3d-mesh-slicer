@@ -2,16 +2,20 @@
 // TransformControls, carga STL y gestión de piezas.
 // Diseñado para extenderse en Fase 2 (BVH/selección) y Fase 3+ (Manifold).
 
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { STLLoader } from 'three/addons/loaders/STLLoader.js';
-import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { TransformMode } from '../stores.svelte.js';
-import { SelectionManager, patchBVH } from './selection.js';
-import { history, snapshotPiece, type SceneSnapshot } from '../history.svelte.js';
-import { parse3MF } from './threemf.js';
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { TransformControls } from "three/addons/controls/TransformControls.js";
+import { STLLoader } from "three/addons/loaders/STLLoader.js";
+import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
+import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
+import type { TransformMode } from "../stores.svelte.js";
+import { SelectionManager, patchBVH } from "./selection.js";
+import {
+  history,
+  snapshotPiece,
+  type SceneSnapshot,
+} from "../history.svelte.js";
+import { parse3MF } from "./threemf.js";
 
 export interface Piece {
   id: string;
@@ -25,7 +29,14 @@ export interface EngineEvents {
   onStatus: (msg: string) => void;
 }
 
-const PALETTE = ['#6750a4', '#006a6a', '#984061', '#4c662b', '#904b3c', '#3f5285'];
+const PALETTE = [
+  "#6750a4",
+  "#006a6a",
+  "#984061",
+  "#4c662b",
+  "#904b3c",
+  "#3f5285",
+];
 
 /**
  * Nº de triángulos honesto con geometría indexada o sopa: tras
@@ -100,27 +111,34 @@ export class ThreeEngine {
     this.orbit.enableDamping = true;
     this.orbit.dampingFactor = 0.08;
 
-    this.transform = new TransformControls(this.camera, this.renderer.domElement);
+    this.transform = new TransformControls(
+      this.camera,
+      this.renderer.domElement,
+    );
     this.transform.setSize(0.9);
-    this.transform.addEventListener('dragging-changed', (e) => {
+    this.transform.addEventListener("dragging-changed", (e) => {
       this.orbit.enabled = !(e as unknown as { value: boolean }).value;
     });
     // Historial del gizmo: se guarda el estado al agarrar y solo se publica
     // al soltar si el objeto cambió (evita pasos vacíos por clics sin arrastre).
-    this.transform.addEventListener('mouseDown', () => {
+    this.transform.addEventListener("mouseDown", () => {
       this.pendingTransform = this.takeSnapshot();
       this.transformChanged = false;
     });
-    this.transform.addEventListener('objectChange', () => {
+    this.transform.addEventListener("objectChange", () => {
       this.transformChanged = true;
     });
-    this.transform.addEventListener('mouseUp', () => {
+    this.transform.addEventListener("mouseUp", () => {
       const pre = this.pendingTransform;
       this.pendingTransform = null;
       if (!pre || !this.transformChanged) return;
       const mode = this.transform.mode as TransformMode;
       const label =
-        mode === 'rotate' ? 'Rotar pieza' : mode === 'scale' ? 'Escalar pieza' : 'Mover pieza';
+        mode === "rotate"
+          ? "Rotar pieza"
+          : mode === "scale"
+            ? "Escalar pieza"
+            : "Mover pieza";
       history.pushSnapshot(pre, label);
       this.events.onStatus(label);
     });
@@ -131,7 +149,7 @@ export class ThreeEngine {
     // Raycaster compartido (Fase 2 lo reutiliza para pincel/región/lazo).
     this.raycaster.params.Line = { threshold: 0.5 } as never;
 
-    window.addEventListener('resize', this.handleResize);
+    window.addEventListener("resize", this.handleResize);
     this.animate();
   }
 
@@ -165,15 +183,22 @@ export class ThreeEngine {
     this.transform.setMode(mode);
   }
 
-  getActiveMesh(): THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | null {
-    const p = this.pieces.find((p) => p.id === this.activePieceId) ?? this.pieces[0];
+  getActiveMesh(): THREE.Mesh<
+    THREE.BufferGeometry,
+    THREE.MeshStandardMaterial
+  > | null {
+    const p =
+      this.pieces.find((p) => p.id === this.activePieceId) ?? this.pieces[0];
     return p?.mesh ?? null;
   }
 
   setActivePiece(id: string | null) {
     this.activePieceId = id;
     const mesh = this.getActiveMesh();
-    if (mesh) this.selection.ensure(mesh as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>);
+    if (mesh)
+      this.selection.ensure(
+        mesh as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>,
+      );
   }
 
   /** Radio del pincel en unidades de mundo, escalado al tamaño del modelo. */
@@ -191,8 +216,8 @@ export class ThreeEngine {
     // Soldar vértices duplicados: imprescindible para adyacencia (Fase 2)
     // y para booleanos manifold estancos (Fase 3+). mergeVertices solo suelda
     // si los atributos coinciden: se eliminan normal/uv y se fusiona por posición.
-    geometry.deleteAttribute('normal');
-    geometry.deleteAttribute('uv');
+    geometry.deleteAttribute("normal");
+    geometry.deleteAttribute("uv");
     geometry = mergeVertices(geometry, 1e-4);
     geometry.computeVertexNormals();
     geometry.computeBoundingBox();
@@ -214,7 +239,12 @@ export class ThreeEngine {
     geometry.boundingBox?.getCenter(center);
     geometry.translate(-center.x, -center.y, -center.z);
 
-    const piece: Piece = { id: `pieza-${pieceCounter}`, name: fileName, mesh, color };
+    const piece: Piece = {
+      id: `pieza-${pieceCounter}`,
+      name: fileName,
+      mesh,
+      color,
+    };
     this.scene.add(mesh);
     this.pieces.push(piece);
     this.activePieceId = piece.id;
@@ -222,20 +252,22 @@ export class ThreeEngine {
 
     // Re-enganchar gizmo a la pieza activa si hay modo de transformación.
     const mode = this.transform.mode as TransformMode;
-    if (mode === 'translate' || mode === 'rotate' || mode === 'scale') {
+    if (mode === "translate" || mode === "rotate" || mode === "scale") {
       this.transform.attach(mesh);
     }
 
     this.fitCameraToObject(mesh);
     this.events.onPiecesChanged();
     const tris = triangleCount(geometry);
-    this.events.onStatus(`${fileName}: ${tris.toLocaleString('es')} triángulos`);
+    this.events.onStatus(
+      `${fileName}: ${tris.toLocaleString("es")} triángulos`,
+    );
     return piece;
   }
 
   async loadSTLFile(file: File): Promise<Piece | null> {
     if (!/\.stl$/i.test(file.name)) {
-      this.events.onStatus('Solo se admiten archivos .stl, .3mf y .obj');
+      this.events.onStatus("Solo se admiten archivos .stl, .3mf y .obj");
       return null;
     }
     const buffer = await file.arrayBuffer();
@@ -254,35 +286,45 @@ export class ThreeEngine {
     if (/\.obj$/i.test(file.name)) {
       return this.loadOBJBuffer(await file.text(), file.name);
     }
-    this.events.onStatus('Solo se admiten archivos .stl, .3mf y .obj');
+    this.events.onStatus("Solo se admiten archivos .stl, .3mf y .obj");
     return [];
   }
 
   /** Carga un 3MF: cada objeto del plato se convierte en una pieza centrada. */
   async load3MFBuffer(buffer: ArrayBuffer, fileName: string): Promise<Piece[]> {
-    const base = fileName.replace(/\.3mf$/i, '');
+    const base = fileName.replace(/\.3mf$/i, "");
     let meshes;
     try {
       meshes = parse3MF(buffer, base);
     } catch (err) {
-      this.events.onStatus(`3MF inválido: ${err instanceof Error ? err.message : err}`);
+      this.events.onStatus(
+        `3MF inválido: ${err instanceof Error ? err.message : err}`,
+      );
       return [];
     }
     const created: Piece[] = [];
     for (const m of meshes) {
       const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.BufferAttribute(m.positions, 3));
+      geometry.setAttribute(
+        "position",
+        new THREE.BufferAttribute(m.positions, 3),
+      );
       geometry.setIndex(new THREE.BufferAttribute(m.index, 1));
       // Soldadura posicional como en STL (vértices duplicados entre caras).
       const welded = mergeVertices(geometry, 1e-4);
       geometry.dispose();
       // El id/color los asigna addGeometry (incremento único del contador).
       const color = PALETTE[pieceCounter % PALETTE.length];
-      created.push(await this.addGeometry(welded, m.name, color, { center: true }));
+      created.push(
+        await this.addGeometry(welded, m.name, color, { center: true }),
+      );
     }
-    const totalTris = created.reduce((n, p) => n + triangleCount(p.mesh.geometry), 0);
+    const totalTris = created.reduce(
+      (n, p) => n + triangleCount(p.mesh.geometry),
+      0,
+    );
     this.events.onStatus(
-      `${fileName}: ${created.length} pieza(s), ${totalTris.toLocaleString('es')} triángulos`,
+      `${fileName}: ${created.length} pieza(s), ${totalTris.toLocaleString("es")} triángulos`,
     );
     return created;
   }
@@ -293,12 +335,14 @@ export class ThreeEngine {
    * para impresión 3D solo importa la geometría, que se suelda igual que STL.
    */
   async loadOBJBuffer(text: string, fileName: string): Promise<Piece[]> {
-    const base = fileName.replace(/\.obj$/i, '');
+    const base = fileName.replace(/\.obj$/i, "");
     let group: THREE.Group;
     try {
       group = new OBJLoader().parse(text);
     } catch (err) {
-      this.events.onStatus(`OBJ inválido: ${err instanceof Error ? err.message : err}`);
+      this.events.onStatus(
+        `OBJ inválido: ${err instanceof Error ? err.message : err}`,
+      );
       return [];
     }
     group.updateMatrixWorld(true);
@@ -309,9 +353,9 @@ export class ThreeEngine {
       const geo = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
       // OBJLoader triangula (quads/ngons → tris) pero devuelve sopa no
       // indexada con normal/uv por cara: soldadura posicional obligatoria.
-      geo.deleteAttribute('normal');
-      geo.deleteAttribute('uv');
-      geo.deleteAttribute('color');
+      geo.deleteAttribute("normal");
+      geo.deleteAttribute("uv");
+      geo.deleteAttribute("color");
       const nonIndexed = geo.index ? geo.toNonIndexed() : geo;
       const welded = mergeVertices(nonIndexed, 1e-4);
       if (geo !== nonIndexed) geo.dispose();
@@ -324,7 +368,7 @@ export class ThreeEngine {
       baked.push({ geometry: welded, name: mesh.name || base });
     });
     if (baked.length === 0) {
-      this.events.onStatus('OBJ sin geometría válida.');
+      this.events.onStatus("OBJ sin geometría válida.");
       return [];
     }
     // Un solo objeto → una pieza con el nombre del archivo; varios →
@@ -335,19 +379,27 @@ export class ThreeEngine {
     } else {
       geomsToAdd = baked.map((b, i) => ({
         geometry: b.geometry,
-        name: b.name && b.name !== base ? `${base} · ${b.name}` : `${base} · parte ${i + 1}`,
+        name:
+          b.name && b.name !== base
+            ? `${base} · ${b.name}`
+            : `${base} · parte ${i + 1}`,
       }));
     }
     const created: Piece[] = [];
     for (const g of geomsToAdd) {
       // El id/color los asigna addGeometry (incremento único del contador).
       const color = PALETTE[pieceCounter % PALETTE.length];
-      created.push(await this.addGeometry(g.geometry, g.name, color, { center: true }));
+      created.push(
+        await this.addGeometry(g.geometry, g.name, color, { center: true }),
+      );
     }
-    const totalTris = created.reduce((n, p) => n + triangleCount(p.mesh.geometry), 0);
+    const totalTris = created.reduce(
+      (n, p) => n + triangleCount(p.mesh.geometry),
+      0,
+    );
     this.fitCameraToObject(created[created.length - 1].mesh);
     this.events.onStatus(
-      `${fileName}: ${created.length} pieza(s), ${totalTris.toLocaleString('es')} triángulos (materiales .mtl ignorados)`,
+      `${fileName}: ${created.length} pieza(s), ${totalTris.toLocaleString("es")} triángulos (materiales .mtl ignorados)`,
     );
     return created;
   }
@@ -364,7 +416,8 @@ export class ThreeEngine {
       const c = new THREE.Vector3();
       geometry.boundingBox?.getCenter(c);
       geometry.translate(-c.x, -c.y, -c.z);
-    }    geometry.computeVertexNormals();
+    }
+    geometry.computeVertexNormals();
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
     pieceCounter += 1;
@@ -405,7 +458,7 @@ export class ThreeEngine {
     const c = new THREE.Vector3();
     geo.boundingBox?.getCenter(c);
     geo.translate(-c.x, -c.y, -c.z);
-    this.events.onStatus('Pívot centrado');
+    this.events.onStatus("Pívot centrado");
   }
 
   setPieceVisible(id: string, visible: boolean) {
@@ -430,7 +483,8 @@ export class ThreeEngine {
     this.scene.remove(p.mesh);
     p.mesh.geometry.dispose();
     (p.mesh.material as THREE.Material).dispose();
-    if (this.activePieceId === id) this.activePieceId = this.pieces[0]?.id ?? null;
+    if (this.activePieceId === id)
+      this.activePieceId = this.pieces[0]?.id ?? null;
     this.events.onPiecesChanged();
   }
 
@@ -444,7 +498,13 @@ export class ThreeEngine {
   /** Instantánea para Deshacer/Rehacer (incluye la selección de cada pieza). */
   takeSnapshot(): SceneSnapshot {
     return this.pieces.map((p) =>
-      snapshotPiece(p.id, p.name, p.color, p.mesh, this.selection.selectedFaces(p.mesh)),
+      snapshotPiece(
+        p.id,
+        p.name,
+        p.color,
+        p.mesh,
+        this.selection.selectedFaces(p.mesh),
+      ),
     );
   }
 
@@ -459,8 +519,14 @@ export class ThreeEngine {
     this.pieces = [];
     for (const s of snap) {
       const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(s.positions), 3));
-      if (s.index) geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(s.index), 1));
+      geometry.setAttribute(
+        "position",
+        new THREE.BufferAttribute(new Float32Array(s.positions), 3),
+      );
+      if (s.index)
+        geometry.setIndex(
+          new THREE.BufferAttribute(new Uint32Array(s.index), 1),
+        );
       geometry.computeVertexNormals();
       geometry.computeBoundingBox();
       geometry.computeBoundingSphere();
@@ -477,7 +543,7 @@ export class ThreeEngine {
       mesh.quaternion.fromArray(s.quaternion);
       mesh.scale.fromArray(s.scale);
       // Mantener el contador de IDs por encima de los restaurados.
-      const n = parseInt(s.id.replace('pieza-', ''), 10);
+      const n = parseInt(s.id.replace("pieza-", ""), 10);
       if (!Number.isNaN(n) && n >= pieceCounter) pieceCounter = n;
       this.scene.add(mesh);
       this.pieces.push({ id: s.id, name: s.name, mesh, color: s.color });
@@ -500,7 +566,7 @@ export class ThreeEngine {
   }
 
   dispose() {
-    window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener("resize", this.handleResize);
     this.transform.detach();
     this.scene.remove(this.transform.getHelper());
     this.transform.dispose();

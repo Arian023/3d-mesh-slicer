@@ -1,27 +1,33 @@
 // Fase 2: selección de caras con BVH (pincel / región / lazo) + utilidades.
 // Visualización mediante vertex colors (blanco = base, naranja = seleccionado).
 
-import * as THREE from 'three';
+import * as THREE from "three";
 import {
   acceleratedRaycast,
   computeBoundsTree,
   disposeBoundsTree,
-} from 'three-mesh-bvh';
+} from "three-mesh-bvh";
 
 let bvhPatched = false;
 export function patchBVH() {
   if (bvhPatched) return;
-  (THREE.BufferGeometry.prototype as unknown as Record<string, unknown>).computeBoundsTree =
-    computeBoundsTree;
-  (THREE.BufferGeometry.prototype as unknown as Record<string, unknown>).disposeBoundsTree =
-    disposeBoundsTree;
-  (THREE.Mesh.prototype as unknown as Record<string, unknown>).raycast = acceleratedRaycast;
+  (
+    THREE.BufferGeometry.prototype as unknown as Record<string, unknown>
+  ).computeBoundsTree = computeBoundsTree;
+  (
+    THREE.BufferGeometry.prototype as unknown as Record<string, unknown>
+  ).disposeBoundsTree = disposeBoundsTree;
+  (THREE.Mesh.prototype as unknown as Record<string, unknown>).raycast =
+    acceleratedRaycast;
   bvhPatched = true;
 }
 
-const HIGHLIGHT = new THREE.Color('#ff5a2a');
+const HIGHLIGHT = new THREE.Color("#ff5a2a");
 
-export type StdMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+export type StdMesh = THREE.Mesh<
+  THREE.BufferGeometry,
+  THREE.MeshStandardMaterial
+>;
 
 interface SelData {
   selected: Set<number>;
@@ -37,16 +43,22 @@ function faceNormal(
   c: number,
   out: THREE.Vector3,
 ) {
-  const ax = pos.getX(a), ay = pos.getY(a), az = pos.getZ(a);
-  const bx = pos.getX(b), by = pos.getY(b), bz = pos.getZ(b);
-  const cx = pos.getX(c), cy = pos.getY(c), cz = pos.getZ(c);
-  const abx = bx - ax, aby = by - ay, abz = bz - az;
-  const acx = cx - ax, acy = cy - ay, acz = cz - az;
-  out.set(
-    aby * acz - abz * acy,
-    abz * acx - abx * acz,
-    abx * acy - aby * acx,
-  );
+  const ax = pos.getX(a),
+    ay = pos.getY(a),
+    az = pos.getZ(a);
+  const bx = pos.getX(b),
+    by = pos.getY(b),
+    bz = pos.getZ(b);
+  const cx = pos.getX(c),
+    cy = pos.getY(c),
+    cz = pos.getZ(c);
+  const abx = bx - ax,
+    aby = by - ay,
+    abz = bz - az;
+  const acx = cx - ax,
+    acy = cy - ay,
+    acz = cz - az;
+  out.set(aby * acz - abz * acy, abz * acx - abx * acz, abx * acy - aby * acx);
   const len = out.length() || 1;
   out.divideScalar(len);
   return out;
@@ -66,10 +78,10 @@ export class SelectionManager {
     (geo as unknown as { computeBoundsTree: () => void }).computeBoundsTree();
 
     // Atributo color para resaltar selección.
-    if (!geo.hasAttribute('color')) {
+    if (!geo.hasAttribute("color")) {
       const n = geo.attributes.position.count;
       const colors = new Float32Array(n * 3).fill(1);
-      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     }
     mesh.material.vertexColors = true;
     mesh.material.needsUpdate = true;
@@ -84,9 +96,13 @@ export class SelectionManager {
     if (index) {
       const edgeMap = new Map<string, number[]>();
       for (let f = 0; f < faceCount; f++) {
-        const a = index.getX(f * 3), b = index.getX(f * 3 + 1), c = index.getX(f * 3 + 2);
+        const a = index.getX(f * 3),
+          b = index.getX(f * 3 + 1),
+          c = index.getX(f * 3 + 2);
         faceNormal(pos, a, b, c, v);
-        normals[f * 3] = v.x; normals[f * 3 + 1] = v.y; normals[f * 3 + 2] = v.z;
+        normals[f * 3] = v.x;
+        normals[f * 3 + 1] = v.y;
+        normals[f * 3 + 2] = v.z;
         const edges: Array<[number, number]> = [
           [Math.min(a, b), Math.max(a, b)],
           [Math.min(b, c), Math.max(b, c)],
@@ -103,9 +119,13 @@ export class SelectionManager {
         for (let i = 0; i < faces.length; i++) {
           for (let j = 0; j < faces.length; j++) {
             if (i === j) continue;
-            const f = faces[i], g = faces[j];
+            const f = faces[i],
+              g = faces[j];
             let arr = adjacency.get(f);
-            if (!arr) { arr = []; adjacency.set(f, arr); }
+            if (!arr) {
+              arr = [];
+              adjacency.set(f, arr);
+            }
             if (!arr.includes(g)) arr.push(g);
           }
         }
@@ -113,11 +133,18 @@ export class SelectionManager {
     } else {
       for (let f = 0; f < faceCount; f++) {
         faceNormal(pos, f * 3, f * 3 + 1, f * 3 + 2, v);
-        normals[f * 3] = v.x; normals[f * 3 + 1] = v.y; normals[f * 3 + 2] = v.z;
+        normals[f * 3] = v.x;
+        normals[f * 3 + 1] = v.y;
+        normals[f * 3 + 2] = v.z;
       }
     }
 
-    this.cache.set(key, { selected: new Set(), adjacency, faceNormals: normals, faceCount });
+    this.cache.set(key, {
+      selected: new Set(),
+      adjacency,
+      faceNormals: normals,
+      faceCount,
+    });
   }
 
   data(mesh: StdMesh): SelData | undefined {
@@ -160,7 +187,9 @@ export class SelectionManager {
     const pos = geo.attributes.position as THREE.BufferAttribute;
     const index = geo.index;
     const tri = new THREE.Triangle();
-    const va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3();
+    const va = new THREE.Vector3(),
+      vb = new THREE.Vector3(),
+      vc = new THREE.Vector3();
     let changed = 0;
 
     const testFace = (f: number) => {
@@ -178,25 +207,42 @@ export class SelectionManager {
       const cx = (va.x + vb.x + vc.x) / 3;
       const cy = (va.y + vb.y + vc.y) / 3;
       const cz = (va.z + vb.z + vc.z) / 3;
-      const dx = cx - sphere.center.x, dy = cy - sphere.center.y, dz = cz - sphere.center.z;
+      const dx = cx - sphere.center.x,
+        dy = cy - sphere.center.y,
+        dz = cz - sphere.center.z;
       if (dx * dx + dy * dy + dz * dz > sphere.radius * sphere.radius) return;
       const has = data.selected.has(f);
-      if (!erase && !has) { data.selected.add(f); changed++; }
-      if (erase && has) { data.selected.delete(f); changed++; }
+      if (!erase && !has) {
+        data.selected.add(f);
+        changed++;
+      }
+      if (erase && has) {
+        data.selected.delete(f);
+        changed++;
+      }
     };
 
     // Candidatos vía BVH cuando existe.
-    const tree = (geo as unknown as { boundsTree?: { shapecast: (o: unknown) => void } }).boundsTree;
+    const tree = (
+      geo as unknown as { boundsTree?: { shapecast: (o: unknown) => void } }
+    ).boundsTree;
     if (tree) {
       const box = new THREE.Box3().setFromCenterAndSize(
         sphere.center,
-        new THREE.Vector3(sphere.radius * 2, sphere.radius * 2, sphere.radius * 2),
+        new THREE.Vector3(
+          sphere.radius * 2,
+          sphere.radius * 2,
+          sphere.radius * 2,
+        ),
       );
       const seen = new Set<number>();
       tree.shapecast({
         intersectsBounds: (b: THREE.Box3) => b.intersectsBox(box),
         intersectsTriangle: (_t: unknown, fi: number) => {
-          if (!seen.has(fi)) { seen.add(fi); testFace(fi); }
+          if (!seen.has(fi)) {
+            seen.add(fi);
+            testFace(fi);
+          }
         },
       });
     } else {
@@ -230,18 +276,25 @@ export class SelectionManager {
     let changed = 0;
     const apply = (f: number) => {
       const has = data.selected.has(f);
-      if (!erase && !has) { data.selected.add(f); changed++; }
-      if (erase && has) { data.selected.delete(f); changed++; }
+      if (!erase && !has) {
+        data.selected.add(f);
+        changed++;
+      }
+      if (erase && has) {
+        data.selected.delete(f);
+        changed++;
+      }
     };
     apply(startFace);
     while (queue.length > 0) {
       const f = queue.pop()!;
-      const fx = n[f * 3], fy = n[f * 3 + 1], fz = n[f * 3 + 2];
+      const fx = n[f * 3],
+        fy = n[f * 3 + 1],
+        fz = n[f * 3 + 2];
       for (const g of data.adjacency.get(f) ?? []) {
         if (visited.has(g)) continue;
         visited.add(g);
-        const dot =
-          fx * n[g * 3] + fy * n[g * 3 + 1] + fz * n[g * 3 + 2];
+        const dot = fx * n[g * 3] + fy * n[g * 3 + 1] + fz * n[g * 3 + 2];
         if (dot >= cosLimit) {
           apply(g);
           queue.push(g);
@@ -267,7 +320,9 @@ export class SelectionManager {
     const geo = mesh.geometry;
     const pos = geo.attributes.position as THREE.BufferAttribute;
     const index = geo.index;
-    const va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3();
+    const va = new THREE.Vector3(),
+      vb = new THREE.Vector3(),
+      vc = new THREE.Vector3();
     const centroid = new THREE.Vector3();
     const normal = new THREE.Vector3();
     const viewDir = new THREE.Vector3();
@@ -277,9 +332,12 @@ export class SelectionManager {
     const inside = (x: number, y: number) => {
       let c = false;
       for (let i = 0, j = polygonPx.length - 1; i < polygonPx.length; j = i++) {
-        const xi = polygonPx[i].x, yi = polygonPx[i].y;
-        const xj = polygonPx[j].x, yj = polygonPx[j].y;
-        if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+        const xi = polygonPx[i].x,
+          yi = polygonPx[i].y;
+        const xj = polygonPx[j].x,
+          yj = polygonPx[j].y;
+        if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi)
+          c = !c;
       }
       return c;
     };
@@ -295,10 +353,18 @@ export class SelectionManager {
         vb.fromBufferAttribute(pos, f * 3 + 1);
         vc.fromBufferAttribute(pos, f * 3 + 2);
       }
-      centroid.set((va.x + vb.x + vc.x) / 3, (va.y + vb.y + vc.y) / 3, (va.z + vb.z + vc.z) / 3);
+      centroid.set(
+        (va.x + vb.x + vc.x) / 3,
+        (va.y + vb.y + vc.y) / 3,
+        (va.z + vb.z + vc.z) / 3,
+      );
       centroid.applyMatrix4(m);
       // Solo caras frontales (evita seleccionar la cara oculta trasera).
-      normal.set(data.faceNormals[f * 3], data.faceNormals[f * 3 + 1], data.faceNormals[f * 3 + 2]);
+      normal.set(
+        data.faceNormals[f * 3],
+        data.faceNormals[f * 3 + 1],
+        data.faceNormals[f * 3 + 2],
+      );
       normal.transformDirection(m);
       if (normal.dot(viewDir) > -0.05) continue;
       const p = centroid.clone().project(camera);
@@ -306,8 +372,14 @@ export class SelectionManager {
       const y = ((1 - p.y) / 2) * canvasRect.height;
       if (!inside(x, y)) continue;
       const has = data.selected.has(f);
-      if (!erase && !has) { data.selected.add(f); changed++; }
-      if (erase && has) { data.selected.delete(f); changed++; }
+      if (!erase && !has) {
+        data.selected.add(f);
+        changed++;
+      }
+      if (erase && has) {
+        data.selected.delete(f);
+        changed++;
+      }
     }
     if (changed > 0) this.refreshColors(mesh);
     return changed;
@@ -355,7 +427,8 @@ export class SelectionManager {
       for (let f = 0; f < data.faceCount; f++) {
         if (data.selected.has(f)) continue;
         const neigh = data.adjacency.get(f) ?? [];
-        if (neigh.length >= 3 && neigh.every((g) => data.selected.has(g))) add.push(f);
+        if (neigh.length >= 3 && neigh.every((g) => data.selected.has(g)))
+          add.push(f);
       }
       if (add.length === 0) break;
       for (const f of add) data.selected.add(f);
@@ -398,7 +471,8 @@ export class SelectionManager {
     if (!data) return;
     data.selected.clear();
     for (const f of faces) {
-      if (Number.isInteger(f) && f >= 0 && f < data.faceCount) data.selected.add(f);
+      if (Number.isInteger(f) && f >= 0 && f < data.faceCount)
+        data.selected.add(f);
     }
     this.refreshColors(mesh);
   }
@@ -407,10 +481,13 @@ export class SelectionManager {
     for (const [, d] of this.cache) d.selected.clear();
   }
 
-  refreshColors(mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>) {
+  refreshColors(
+    mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>,
+  ) {
     const data = this.cache.get(mesh.uuid);
     const geo = mesh.geometry;
-    const colorAttr = geo.getAttribute('color') as THREE.BufferAttribute | undefined;
+    const colorAttr = geo.getAttribute("color") as
+      THREE.BufferAttribute | undefined;
     if (!data || !colorAttr) return;
     const index = geo.index;
     const c = new THREE.Color();

@@ -2,8 +2,8 @@
 // Las instantáneas clonan posiciones + índice + transformaciones + selección
 // (máx. 30 pasos). Cada entrada lleva etiqueta para el desplegable de historial.
 
-import * as THREE from 'three';
-import type { ThreeEngine } from './three/engine.js';
+import * as THREE from "three";
+import type { ThreeEngine } from "./three/engine.js";
 
 export interface PieceSnapshot {
   id: string;
@@ -42,14 +42,17 @@ class History {
     this.redoStack = [];
   }
 
-  checkpoint(engine: ThreeEngine, label = 'Acción') {
+  checkpoint(engine: ThreeEngine, label = "Acción") {
     this.pushSnapshot(engine.takeSnapshot(), label);
   }
 
   undo(engine: ThreeEngine): string | null {
     const entry = this.undoStack.pop();
     if (!entry) return null;
-    this.redoStack.push({ label: entry.label, snapshot: engine.takeSnapshot() });
+    this.redoStack.push({
+      label: entry.label,
+      snapshot: engine.takeSnapshot(),
+    });
     engine.restoreSnapshot(entry.snapshot);
     return entry.label;
   }
@@ -57,7 +60,10 @@ class History {
   redo(engine: ThreeEngine): string | null {
     const entry = this.redoStack.pop();
     if (!entry) return null;
-    this.undoStack.push({ label: entry.label, snapshot: engine.takeSnapshot() });
+    this.undoStack.push({
+      label: entry.label,
+      snapshot: engine.takeSnapshot(),
+    });
     engine.restoreSnapshot(entry.snapshot);
     return entry.label;
   }
@@ -66,8 +72,12 @@ class History {
    * Deshace hasta dejar vigente el estado guardado en `undoStack[index]`
    * (tantos Deshacer como sea necesario). Devuelve pasos y etiqueta destino.
    */
-  undoTo(engine: ThreeEngine, index: number): { steps: number; label: string } | null {
-    if (!Number.isInteger(index) || index < 0 || index >= this.undoStack.length) return null;
+  undoTo(
+    engine: ThreeEngine,
+    index: number,
+  ): { steps: number; label: string } | null {
+    if (!Number.isInteger(index) || index < 0 || index >= this.undoStack.length)
+      return null;
     const label = this.undoStack[index].label;
     const n = this.undoStack.length - index;
     for (let k = 0; k < n; k++) this.undo(engine);
@@ -75,8 +85,12 @@ class History {
   }
 
   /** Rehace hasta dejar vigente el estado guardado en `redoStack[index]`. */
-  redoTo(engine: ThreeEngine, index: number): { steps: number; label: string } | null {
-    if (!Number.isInteger(index) || index < 0 || index >= this.redoStack.length) return null;
+  redoTo(
+    engine: ThreeEngine,
+    index: number,
+  ): { steps: number; label: string } | null {
+    if (!Number.isInteger(index) || index < 0 || index >= this.redoStack.length)
+      return null;
     const label = this.redoStack[index].label;
     const n = this.redoStack.length - index;
     for (let k = 0; k < n; k++) this.redo(engine);
@@ -103,10 +117,17 @@ export function snapshotPiece(
     color,
     visible: mesh.visible,
     position: [mesh.position.x, mesh.position.y, mesh.position.z],
-    quaternion: [mesh.quaternion.x, mesh.quaternion.y, mesh.quaternion.z, mesh.quaternion.w],
+    quaternion: [
+      mesh.quaternion.x,
+      mesh.quaternion.y,
+      mesh.quaternion.z,
+      mesh.quaternion.w,
+    ],
     scale: [mesh.scale.x, mesh.scale.y, mesh.scale.z],
     positions: new Float32Array(pos.array),
-    index: mesh.geometry.index ? new Uint32Array(mesh.geometry.index.array) : null,
+    index: mesh.geometry.index
+      ? new Uint32Array(mesh.geometry.index.array)
+      : null,
     selected: [...selected],
   };
 }

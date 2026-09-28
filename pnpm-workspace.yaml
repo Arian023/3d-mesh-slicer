@@ -1,0 +1,6 @@
+# Ajustes de pnpm (pnpm 11 ya no lee el campo "pnpm" de package.json).
+# vite-plugin-functions-mixins@0.4.1 declara peer vite ^7.2.4 pero funciona
+# con vite 8 (verificado: build/dev OK, no importa vite en su dist).
+peerDependencyRules:
+  allowedVersions:
+    "vite-plugin-functions-mixins>vite": "8"

@@ -138,7 +138,7 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   altura por nº de líneas (`lines-N`) y el texto que envuelve se pinta sobre la
   fila vecina. Usar filas propias (`.item` flex, altura auto, ellipsis,
   acciones con `margin-left: auto`). Verificado con captura: nombres 3MF largos
-  + 4 iconos ya no se solapan.
+  con 4 iconos ya no se solapan.
 - Topbar: el estado (`topstatus`) va ANTES del grupo derecho, que lleva
   `margin-left: auto` (anclaje real a la derecha; solo `flex: 1` en el estado NO
   basta: sin el margen los iconos quedan junto al grupo izquierdo). Orden:
@@ -203,7 +203,7 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
 - Smoke de referencia (Chrome headless + CDP nativo de Node, sin librerías):
   carga ~515 ms, `canvas` con WebGL2 vivo, 26 botones, 0 errores de consola,
   captura PNG ~280 KB.
-- `puppeteer-mcp` está **deprecado** en npm (*Package no longer supported*) y
+- `puppeteer-mcp` está **deprecado** en npm (_Package no longer supported_) y
   `@puppeteer/mcp` devuelve 404: no usarlos.
 
 ## Tutorialización (tour guiado con driver.js)
