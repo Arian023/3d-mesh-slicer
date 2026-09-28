@@ -111,7 +111,20 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   (material-symbols) o packs similares solo si el icono M3 no existe.
 - Los botones solo-icono llevan siempre `title` + `aria-label` en español.
 
-## UI: panel lateral y sliders
+## UI: lista de piezas y topbar
+
+- NO usar `ListItem` de m3-svelte para filas con texto largo + acciones: fija la
+  altura por nº de líneas (`lines-N`) y el texto que envuelve se pinta sobre la
+  fila vecina. Usar filas propias (`.item` flex, altura auto, ellipsis,
+  acciones con `margin-left: auto`). Verificado con captura: nombres 3MF largos
+  + 4 iconos ya no se solapan.
+- Topbar: el estado (`topstatus`) va ANTES del grupo derecho con `flex: 1` y
+  ellipsis; los iconos (deshacer/rehacer/exportar) quedan anclados a la derecha
+  y no se desplazan con la longitud del mensaje.
+- `pieceCounter` se incrementa SOLO en `addGeometry` (los loaders 3MF/OBJ no
+  deben pre-incrementar: causaba saltos pieza-10/12/14/16). `clear()` reinicia a
+  0; `restoreSnapshot` lo vuelve a subir (seguro con Deshacer). El id interno
+  (`pieza-N`) ya no se muestra en la UI (solo nombre + nº de tris).
 
 - El `ListItem` de m3-svelte pone `display: contents` en leading/trailing y el
   texto sin ellipsis: con nombres largos los botones de acción se recortan y el

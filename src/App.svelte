@@ -182,6 +182,7 @@
         <Icon icon={iconCenter} />
       </Button>
     </div>
+    <div class="topstatus">{appState.statusMessage}</div>
     <div class="top-actions">
       <Button variant="text" iconType="full" title="Deshacer" aria-label="Deshacer" disabled={!history.canUndo} onclick={undo}>
         <Icon icon={iconUndo} />
@@ -211,7 +212,6 @@
         <Icon icon={iconExportAll} />
       </Button>
     </div>
-    <div class="topstatus">{appState.statusMessage}</div>
   </header>
 
   {#if appState.busy}
@@ -293,7 +293,6 @@
   .top-actions {
     display: flex;
     gap: 0.1rem;
-    margin-left: auto;
     flex-shrink: 0;
     align-items: center;
   }
@@ -317,7 +316,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    flex: 0 1 auto;
+    flex: 1 1 auto;
   }
   .busy {
     max-width: 560px;

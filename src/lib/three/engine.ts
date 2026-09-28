@@ -244,8 +244,8 @@ export class ThreeEngine {
       // Soldadura posicional como en STL (vértices duplicados entre caras).
       const welded = mergeVertices(geometry, 1e-4);
       geometry.dispose();
-      pieceCounter += 1;
-      const color = PALETTE[(pieceCounter - 1) % PALETTE.length];
+      // El id/color los asigna addGeometry (incremento único del contador).
+      const color = PALETTE[pieceCounter % PALETTE.length];
       created.push(await this.addGeometry(welded, m.name, color, { center: true }));
     }
     const totalTris = created.reduce(
@@ -311,8 +311,8 @@ export class ThreeEngine {
     }
     const created: Piece[] = [];
     for (const g of geomsToAdd) {
-      pieceCounter += 1;
-      const color = PALETTE[(pieceCounter - 1) % PALETTE.length];
+      // El id/color los asigna addGeometry (incremento único del contador).
+      const color = PALETTE[pieceCounter % PALETTE.length];
       created.push(await this.addGeometry(g.geometry, g.name, color, { center: true }));
     }
     const totalTris = created.reduce(
@@ -410,6 +410,9 @@ export class ThreeEngine {
 
   clear() {
     for (const p of [...this.pieces]) this.removePiece(p.id);
+    // Reiniciar la numeración con la escena vacía: los ids restaurados por
+    // Deshacer/Rehacer vuelven a subir el contador (restoreSnapshot).
+    pieceCounter = 0;
   }
 
   /** Instantánea para Deshacer/Rehacer (Fase 5). */

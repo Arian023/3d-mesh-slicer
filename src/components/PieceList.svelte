@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ListItem, Icon, Button, Card, snackbar } from 'm3-svelte';
+  import { Icon, Button, Card, snackbar } from 'm3-svelte';
   import iconVisibility from '@ktibow/iconset-material-symbols/visibility';
   import iconVisibilityOff from '@ktibow/iconset-material-symbols/visibility-off';
   import iconDelete from '@ktibow/iconset-material-symbols/delete';
@@ -79,48 +79,65 @@
       <div class="empty">Carga un modelo para verlo aquí.</div>
     {:else}
       {#each appState.pieces as piece (piece.id)}
-        <ListItem
-          headline={piece.name}
-          supporting={`${piece.triangleCount.toLocaleString('es')} tris · ${piece.id}`}
-        >
-          {#snippet leading()}
-            <input
-              type="color"
-              value={piece.color}
-              aria-label="Color de {piece.name}"
-              onchange={(e) => {
-                const c = e.currentTarget.value;
-                engine?.setPieceColor(piece.id, c);
-                piece.color = c;
-              }}
-            />
-          {/snippet}
-          {#snippet trailing()}
-            <div class="actions">
-              <Button
-                variant="text"
-                iconType="full"
-                onclick={() => toggleVisible(piece.id)}
-              >
-                <Icon icon={piece.visible ? iconVisibility : iconVisibilityOff} />
-              </Button>
-              <Button variant="text" iconType="full" onclick={() => isolate(piece.id)}>
-                <Icon icon={iconFilterAlt} />
-              </Button>
-              <Button variant="text" iconType="full" onclick={() => download(piece.id)}>
-                <Icon icon={iconDownload} />
-              </Button>
-              <Button variant="text" iconType="full" onclick={() => remove(piece.id)}>
-                <Icon icon={iconDelete} />
-              </Button>
-            </div>
-          {/snippet}
-        </ListItem>
-        {#if appState.activePieceId !== piece.id}
-          <button class="activate" onclick={() => select(piece.id)}>
-            Activar {piece.name}
+        <div class="item" class:active={appState.activePieceId === piece.id}>
+          <input
+            type="color"
+            value={piece.color}
+            aria-label="Color de {piece.name}"
+            title="Color de {piece.name}"
+            onchange={(e) => {
+              const c = e.currentTarget.value;
+              engine?.setPieceColor(piece.id, c);
+              piece.color = c;
+            }}
+          />
+          <button
+            class="texts"
+            title="{piece.name} — clic para activar"
+            onclick={() => select(piece.id)}
+          >
+            <span class="name">{piece.name}</span>
+            <span class="meta">{piece.triangleCount.toLocaleString('es')} tris</span>
           </button>
-        {/if}
+          <div class="actions">
+            <Button
+              variant="text"
+              iconType="full"
+              title={piece.visible ? 'Ocultar' : 'Mostrar'}
+              aria-label={piece.visible ? 'Ocultar pieza' : 'Mostrar pieza'}
+              onclick={() => toggleVisible(piece.id)}
+            >
+              <Icon icon={piece.visible ? iconVisibility : iconVisibilityOff} />
+            </Button>
+            <Button
+              variant="text"
+              iconType="full"
+              title="Aislar pieza"
+              aria-label="Aislar pieza"
+              onclick={() => isolate(piece.id)}
+            >
+              <Icon icon={iconFilterAlt} />
+            </Button>
+            <Button
+              variant="text"
+              iconType="full"
+              title="Descargar .stl"
+              aria-label="Descargar pieza como STL"
+              onclick={() => download(piece.id)}
+            >
+              <Icon icon={iconDownload} />
+            </Button>
+            <Button
+              variant="text"
+              iconType="full"
+              title="Eliminar pieza"
+              aria-label="Eliminar pieza"
+              onclick={() => remove(piece.id)}
+            >
+              <Icon icon={iconDelete} />
+            </Button>
+          </div>
+        </div>
       {/each}
     {/if}
   </div>
@@ -144,28 +161,54 @@
     font-size: 0.85rem;
     opacity: 0.7;
   }
-  /* ListItem de m3-svelte usa `display: contents` en leading/trailing y texto
-     sin ellipsis: sin estos overrides los 4 botones se recortan y el color
-     picker colapsa cuando el nombre de la pieza es largo. */
-  .list :global(.m3-container) {
-    padding: 0.5rem 0.5rem 0.5rem 0.75rem;
+  /* Filas propias (sin ListItem): el ListItem de m3-svelte fija la altura por
+     nº de líneas y el texto largo se desborda sobre la fila vecina. Aquí cada
+     fila crece si hace falta, el texto recorta con ellipsis y las acciones
+     quedan ancladas a la derecha con `margin-left: auto`. */
+  .item {
+    display: flex;
+    align-items: center;
     gap: 0.6rem;
     min-width: 0;
+    padding: 0.35rem 0.35rem 0.35rem 0.6rem;
+    border-radius: var(--m3-shape-medium);
   }
-  .list :global(.body) {
-    min-width: 0;
+  .item.active {
+    background: var(--m3c-secondary-container);
+  }
+  .texts {
     flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    background: none;
+    border: none;
+    padding: 0;
+    text-align: left;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
   }
-  .list :global(.headline),
-  .list :global(.supporting) {
+  .name {
+    font-size: 0.9rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .meta {
+    font-size: 0.75rem;
+    opacity: 0.7;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .actions {
     display: flex;
+    align-items: center;
     gap: 0;
-    flex-shrink: 0;
+    flex: 0 0 auto;
+    margin-left: auto;
   }
   .actions :global(.m3-container) {
     padding: 0 0.35rem;
@@ -178,19 +221,5 @@
     background: none;
     padding: 0;
     cursor: pointer;
-  }
-  .activate {
-    align-self: flex-start;
-    margin: 0 0 0.35rem 3rem;
-    font-size: 0.75rem;
-    background: none;
-    border: none;
-    color: var(--m3c-primary);
-    cursor: pointer;
-    padding: 0.15rem 0.4rem;
-    border-radius: var(--m3-shape-small);
-  }
-  .activate:hover {
-    background: var(--m3c-secondary-container);
   }
 </style>

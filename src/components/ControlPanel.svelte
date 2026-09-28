@@ -298,7 +298,7 @@
       <Slider bind:value={appState.regionAngle} min={5} max={90} step={1} format={(n) => `${n.toFixed(0)}°`} />
     </div>
 
-    <div class="row label">Corte por plano (Fase 3)</div>
+    <div class="row label">Corte por plano</div>
     <ConnectedButtons>
       <Button variant="outlined" square label>
         <input type="radio" name="axis" checked={appState.planeAxis === 'x'} onchange={() => (appState.planeAxis = 'x')} />
