@@ -43,3 +43,12 @@ class AppState {
 }
 
 export const appState = new AppState();
+
+// Valores por defecto de los sliders (para el botón ↺ / clic central).
+export const DEFAULTS = {
+  brushSize: 12,
+  regionAngle: 30,
+  planeOffset: 0,
+  clearance: 0.2,
+  reliefDepth: 2,
+} as const;

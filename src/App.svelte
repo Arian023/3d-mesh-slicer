@@ -13,6 +13,45 @@
   let engine = $state<ThreeEngine | null>(null);
   let viewportRef = $state<{ openFileDialog: () => void } | null>(null);
 
+  // Ancho ajustable del panel lateral (persistido).
+  const SIDE_DEFAULT = 320;
+  const SIDE_MIN = 240;
+  const SIDE_MAX = 560;
+  let sideWidth = $state(SIDE_DEFAULT);
+  let splitStart = $state<{ x: number; w: number } | null>(null);
+
+  function clampSide(w: number) {
+    return Math.min(SIDE_MAX, Math.max(SIDE_MIN, Math.round(w)));
+  }
+
+  function onSplitDown(e: PointerEvent) {
+    splitStart = { x: e.clientX, w: sideWidth };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  }
+
+  function onSplitMove(e: PointerEvent) {
+    if (!splitStart) return;
+    // El panel está a la derecha: arrastrar a la izquierda lo ensancha.
+    sideWidth = clampSide(splitStart.w + (splitStart.x - e.clientX));
+  }
+
+  function onSplitUp() {
+    splitStart = null;
+  }
+
+  function onSplitKey(e: KeyboardEvent) {
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      sideWidth = clampSide(sideWidth + 8);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      sideWidth = clampSide(sideWidth - 8);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      sideWidth = SIDE_DEFAULT;
+    }
+  }
+
   function undo() {
     if (!engine || !history.canUndo) return;
     history.undo(engine);
@@ -26,6 +65,12 @@
   }
 
   onMount(() => {
+    try {
+      const saved = Number(localStorage.getItem('mesh-slicer:side-width'));
+      if (Number.isFinite(saved)) sideWidth = clampSide(saved);
+    } catch {
+      /* almacenamiento no disponible: se usa el ancho por defecto */
+    }
     const onKey = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
       if (!mod) return;
@@ -39,6 +84,17 @@
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  });
+
+  // Persistir el ancho y reajustar el renderer (el motor solo escucha
+  // `window.resize`, así que hay que avisarle tras cada cambio).
+  $effect(() => {
+    try {
+      localStorage.setItem('mesh-slicer:side-width', String(sideWidth));
+    } catch {
+      /* sin almacenamiento: el ajuste sigue funcionando en la sesión */
+    }
+    engine?.resize();
   });
 </script>
 
@@ -66,9 +122,30 @@
     <div class="busy"><LinearProgress percent={50} title={appState.busyLabel || 'Procesando'} /></div>
   {/if}
 
-  <main class="layout">
+  <main class="layout" style:--side-w="{sideWidth}px">
     <div class="viewport-col">
       <Viewport3D bind:engine bind:this={viewportRef} />
+    </div>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <div
+      class="splitter"
+      role="separator"
+      aria-orientation="vertical"
+      aria-valuenow={sideWidth}
+      aria-valuemin={SIDE_MIN}
+      aria-valuemax={SIDE_MAX}
+      aria-label="Ajustar ancho del panel lateral"
+      tabindex="0"
+      title="Arrastra para ajustar · doble clic para restablecer"
+      onpointerdown={onSplitDown}
+      onpointermove={onSplitMove}
+      onpointerup={onSplitUp}
+      onpointercancel={onSplitUp}
+      onkeydown={onSplitKey}
+      ondblclick={() => (sideWidth = SIDE_DEFAULT)}
+    >
+      <span class="grip"></span>
     </div>
     <aside class="side-col">
       <ControlPanel {engine} {viewportRef} />
@@ -147,13 +224,47 @@
     flex-direction: column;
     gap: 0.75rem;
     overflow-y: auto;
+    overflow-x: hidden;
     max-height: calc(100dvh - 120px);
+    width: var(--side-w, 320px);
+    flex: 0 0 auto;
+    min-width: 0;
+  }
+  .splitter {
+    flex: 0 0 auto;
+    width: 12px;
+    margin: 0 -2px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: col-resize;
+    touch-action: none;
+    border-radius: var(--m3-shape-small);
+    align-self: stretch;
+  }
+  .splitter .grip {
+    width: 4px;
+    height: 48px;
+    border-radius: var(--m3-shape-full);
+    background: var(--m3c-outline-variant);
+  }
+  .splitter:hover .grip,
+  .splitter:focus-visible .grip {
+    background: var(--m3c-primary);
+  }
+  .splitter:focus-visible {
+    outline: 2px solid var(--m3c-primary);
+    outline-offset: -2px;
   }
   @media (max-width: 900px) {
     .layout {
       flex-direction: column;
     }
+    .splitter {
+      display: none;
+    }
     .side-col {
+      width: auto;
       max-height: none;
     }
   }

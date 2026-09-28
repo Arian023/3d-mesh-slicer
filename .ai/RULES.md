@@ -98,6 +98,23 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   (17348 quads → 34696 tris, 104088 → 17350 vértices, `Manifold NoError`,
   vol 202001, corte Y por centro → 17748 + 20370 tris).
 
+## UI: panel lateral y sliders
+
+- El `ListItem` de m3-svelte pone `display: contents` en leading/trailing y el
+  texto sin ellipsis: con nombres largos los botones de acción se recortan y el
+  `input[type=color]` colapsa. Overrides obligatorios en `PieceList.svelte`:
+  `.m3-container { padding/gap reducidos }`, `.body { min-width: 0 }`,
+  headline/supporting con `nowrap + ellipsis`, `.actions { flex-shrink: 0 }`.
+- Los `Card` hijos no deben fijar `min/max-width` si el aside es redimensionable:
+  usan `width: 100%; min-width: 0` y el ancho lo manda `--side-w` del layout.
+- Tras redimensionar el layout hay que llamar a `engine.resize()` explícito:
+  el motor solo escucha `window.resize`, que no se dispara al arrastrar el
+  splitter. Verificado: `pnpm check` 0 errores + `pnpm build` OK.
+- Reset de sliders: `DEFAULTS` en `stores.svelte.ts`, botón ↺ (`restart-alt`,
+  `Button size="xs"`) + `onauxclick` (botón central) y `onmousedown` que mata el
+  autoscroll. `Slider` propaga `...extra` al `<input>`, pero el reset se
+  implementa en el wrapper `.slider-row` (más robusto que atravesar el componente).
+
 ## Flujo de trabajo del repo
 
 - Commits **conventional por fase**: `feat(faseN): …`, `fix: …`, `chore: …`, `docs: …`.

@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { Button, ConnectedButtons, Card, Slider, LinearProgress, snackbar } from 'm3-svelte';
-  import { appState } from '../lib/stores.svelte.js';
+  import { Button, ConnectedButtons, Card, Slider, LinearProgress, snackbar, Icon } from 'm3-svelte';
+  import iconReset from '@ktibow/iconset-material-symbols/restart-alt';
+  import { appState, DEFAULTS } from '../lib/stores.svelte.js';
   import { splitActiveByPlane, createTenonJoint } from '../lib/three/manifold.js';
   import { exportPiece, exportAll } from '../lib/three/export.js';
   import { history } from '../lib/history.svelte.js';
@@ -8,6 +9,24 @@
 
   let { engine, viewportRef }: { engine: ThreeEngine | null; viewportRef: { openFileDialog: () => void } | null } =
     $props();
+
+  type SliderKey = keyof typeof DEFAULTS;
+
+  function resetSlider(key: SliderKey) {
+    appState[key] = DEFAULTS[key];
+  }
+
+  /** Clic central sobre la fila del slider → restaura el valor por defecto. */
+  function onSliderAux(e: MouseEvent & { currentTarget: HTMLElement }, key: SliderKey) {
+    if (e.button !== 1) return;
+    e.preventDefault();
+    resetSlider(key);
+  }
+
+  /** Evita el autoscroll del navegador al pulsar el botón central. */
+  function killAutoscroll(e: MouseEvent) {
+    if (e.button === 1) e.preventDefault();
+  }
 
   function setMode(mode: 'translate' | 'rotate' | 'scale' | null) {
     appState.transformMode = mode;
@@ -239,12 +258,46 @@
       </Button>
     </div>
 
-    <div class="slider-row">
-      <span>Tamaño pincel</span>
+    <div
+      class="slider-row"
+      role="presentation"
+      onauxclick={(e) => onSliderAux(e, 'brushSize')}
+      onmousedown={killAutoscroll}
+    >
+      <span class="slider-head">
+        <span>Tamaño pincel</span>
+        <Button
+          variant="text"
+          size="xs"
+          iconType="full"
+          title="Restablecer ({DEFAULTS.brushSize})"
+          aria-label="Restablecer tamaño de pincel"
+          onclick={() => resetSlider('brushSize')}
+        >
+          <Icon icon={iconReset} />
+        </Button>
+      </span>
       <Slider bind:value={appState.brushSize} min={1} max={60} step={1} />
     </div>
-    <div class="slider-row">
-      <span>Sensibilidad región</span>
+    <div
+      class="slider-row"
+      role="presentation"
+      onauxclick={(e) => onSliderAux(e, 'regionAngle')}
+      onmousedown={killAutoscroll}
+    >
+      <span class="slider-head">
+        <span>Sensibilidad región</span>
+        <Button
+          variant="text"
+          size="xs"
+          iconType="full"
+          title="Restablecer ({DEFAULTS.regionAngle}°)"
+          aria-label="Restablecer sensibilidad de región"
+          onclick={() => resetSlider('regionAngle')}
+        >
+          <Icon icon={iconReset} />
+        </Button>
+      </span>
       <Slider bind:value={appState.regionAngle} min={5} max={90} step={1} format={(n) => `${n.toFixed(0)}°`} />
     </div>
 
@@ -263,16 +316,67 @@
         Z
       </Button>
     </ConnectedButtons>
-    <div class="slider-row">
-      <span>Offset</span>
+    <div
+      class="slider-row"
+      role="presentation"
+      onauxclick={(e) => onSliderAux(e, 'planeOffset')}
+      onmousedown={killAutoscroll}
+    >
+      <span class="slider-head">
+        <span>Offset</span>
+        <Button
+          variant="text"
+          size="xs"
+          iconType="full"
+          title="Restablecer ({DEFAULTS.planeOffset} mm)"
+          aria-label="Restablecer offset del plano"
+          onclick={() => resetSlider('planeOffset')}
+        >
+          <Icon icon={iconReset} />
+        </Button>
+      </span>
       <Slider bind:value={appState.planeOffset} min={-100} max={100} step={0.5} format={(n) => `${n.toFixed(1)} mm`} />
     </div>
-    <div class="slider-row">
-      <span>Holgura</span>
+    <div
+      class="slider-row"
+      role="presentation"
+      onauxclick={(e) => onSliderAux(e, 'clearance')}
+      onmousedown={killAutoscroll}
+    >
+      <span class="slider-head">
+        <span>Holgura</span>
+        <Button
+          variant="text"
+          size="xs"
+          iconType="full"
+          title="Restablecer ({DEFAULTS.clearance.toFixed(2)} mm)"
+          aria-label="Restablecer holgura"
+          onclick={() => resetSlider('clearance')}
+        >
+          <Icon icon={iconReset} />
+        </Button>
+      </span>
       <Slider bind:value={appState.clearance} min={0} max={0.5} step={0.05} format={(n) => `${n.toFixed(2)} mm`} />
     </div>
-    <div class="slider-row">
-      <span>Relieve</span>
+    <div
+      class="slider-row"
+      role="presentation"
+      onauxclick={(e) => onSliderAux(e, 'reliefDepth')}
+      onmousedown={killAutoscroll}
+    >
+      <span class="slider-head">
+        <span>Relieve</span>
+        <Button
+          variant="text"
+          size="xs"
+          iconType="full"
+          title="Restablecer ({DEFAULTS.reliefDepth.toFixed(1)} mm)"
+          aria-label="Restablecer relieve"
+          onclick={() => resetSlider('reliefDepth')}
+        >
+          <Icon icon={iconReset} />
+        </Button>
+      </span>
       <Slider bind:value={appState.reliefDepth} min={0} max={10} step={0.5} format={(n) => `${n.toFixed(1)} mm`} />
     </div>
     <div class="row">
@@ -324,8 +428,9 @@
     flex-direction: column;
     gap: 0.6rem;
     padding: 1rem;
-    min-width: 280px;
-    max-width: 340px;
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
   }
   .row {
     display: flex;
@@ -349,6 +454,15 @@
     flex-direction: column;
     gap: 0.1rem;
     font-size: 0.85rem;
+  }
+  .slider-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.25rem;
+  }
+  .slider-head :global(.m3-container) {
+    flex-shrink: 0;
   }
   .status {
     font-size: 0.8rem;

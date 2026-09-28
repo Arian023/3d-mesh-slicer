@@ -76,7 +76,7 @@
   <div class="list">
     <div class="head">Piezas ({appState.pieces.length})</div>
     {#if appState.pieces.length === 0}
-      <div class="empty">Carga un STL para verlo aquí.</div>
+      <div class="empty">Carga un modelo para verlo aquí.</div>
     {:else}
       {#each appState.pieces as piece (piece.id)}
         <ListItem
@@ -132,8 +132,9 @@
     flex-direction: column;
     padding: 0.75rem;
     gap: 0.25rem;
-    min-width: 280px;
-    max-width: 340px;
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
   }
   .head {
     font-weight: 600;
@@ -143,13 +144,36 @@
     font-size: 0.85rem;
     opacity: 0.7;
   }
+  /* ListItem de m3-svelte usa `display: contents` en leading/trailing y texto
+     sin ellipsis: sin estos overrides los 4 botones se recortan y el color
+     picker colapsa cuando el nombre de la pieza es largo. */
+  .list :global(.m3-container) {
+    padding: 0.5rem 0.5rem 0.5rem 0.75rem;
+    gap: 0.6rem;
+    min-width: 0;
+  }
+  .list :global(.body) {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .list :global(.headline),
+  .list :global(.supporting) {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .actions {
     display: flex;
-    gap: 0.1rem;
+    gap: 0;
+    flex-shrink: 0;
+  }
+  .actions :global(.m3-container) {
+    padding: 0 0.35rem;
   }
   input[type='color'] {
     width: 1.75rem;
     height: 1.75rem;
+    flex-shrink: 0;
     border: none;
     background: none;
     padding: 0;

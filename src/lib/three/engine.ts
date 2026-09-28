@@ -112,6 +112,11 @@ export class ThreeEngine {
     this.renderer.setSize(w, h);
   };
 
+  /** Reajusta el renderer al tamaño actual (p. ej. tras redimensionar el panel). */
+  resize() {
+    this.handleResize();
+  }
+
   private animate = () => {
     requestAnimationFrame(this.animate);
     this.orbit.update();
