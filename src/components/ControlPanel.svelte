@@ -67,7 +67,8 @@
     const pre = engine.takeSnapshot();
     let n = 0;
     if (op === "grow") n = engine.selection.grow(mesh);
-    if (op === "smooth") n = engine.selection.smooth(mesh);
+    if (op === "smooth")
+      n = engine.selection.smooth(mesh, appState.smoothIterations);
     if (op === "fill") n = engine.selection.fill(mesh);
     if (op === "invert") n = engine.selection.invert(mesh);
     if (op === "clear") engine.selection.clear(mesh);
@@ -305,9 +306,25 @@
           />
         {:else}
           <p class="hint">
-            Elige una herramienta arriba para pintar. <kbd>Alt</kbd> + clic borra
-            la selección.
+            Elige una herramienta arriba para pintar. <kbd>Alt</kbd> + clic
+            borra la selección; <kbd>Alt</kbd> + rueda ajusta el tamaño o la sensibilidad
+            según la herramienta.
           </p>
+        {/if}
+
+        <!-- «Junta» solo tiene sentido si la selección no está vacía: sin caras
+          seleccionadas Suavizar no hace nada. -->
+        {#if appState.selectedCount > 0}
+          <SliderRow
+            label="Junta (Suavizar)"
+            bind:value={appState.smoothIterations}
+            min={1}
+            max={10}
+            step={1}
+            defaultValue={DEFAULTS.smoothIterations}
+            format={(n) => `${n.toFixed(0)}×`}
+            onreset={() => resetSlider("smoothIterations")}
+          />
         {/if}
 
         <div class="row">
@@ -324,7 +341,7 @@
           <Button
             variant="tonal"
             iconType="full"
-            title="Suavizar bordes"
+            title="Suavizar bordes (Junta pasadas)"
             aria-label="Suavizar bordes de la selección"
             disabled={appState.selectedCount === 0}
             onclick={() => selOp("smooth")}

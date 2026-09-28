@@ -277,6 +277,16 @@
     }
     engine?.resize();
   });
+
+  // Gancho solo-DEV para verificación por CDP (leer el estado de la UI desde
+  // fuera: sliders, modo de selección, pestaña activa). En producción
+  // (`vite build`) `import.meta.env.DEV` es false y no se expone.
+  $effect(() => {
+    if (import.meta.env.DEV) {
+      (window as unknown as { __slicerStore?: typeof appState }).__slicerStore =
+        appState;
+    }
+  });
 </script>
 
 <div class="app">

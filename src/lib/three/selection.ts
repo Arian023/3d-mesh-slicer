@@ -400,21 +400,40 @@ export class SelectionManager {
     return add.length;
   }
 
-  /** Suavizar = pelar caras de borde con pocos vecinos seleccionados. */
-  smooth(mesh: StdMesh): number {
+  /**
+   * Suavizar = erosión de la selección, una capa de borde por pasada.
+   * Una cara se considera de borde si le queda alguna arista sin compartir con
+   * otra cara seleccionada; en una malla cerrada eso equivale a tener menos de
+   * 3 vecinos seleccionados. `iterations` (el slider «Junta») decide cuántas
+   * capas se pelan: cada pasada recalcula sobre el estado ya erosionado, así
+   * que el resultado es acumulativo y monótono.
+   *
+   * El criterio es `<= 2` y no `<= 1` a propósito: con `<= 1` solo se pelaban
+   * esquinas sueltas, la segunda pasada quitaba 1 cara y el slider no hacía casi
+   * nada. Medido sobre un casquete de esfera (2976 caras, 1488 seleccionadas):
+   * `<= 1` -> 49, 50, 50, 50, 50 caras para Junta 1/2/3/5/10; `<= 2` -> 125,
+   * 246, 363, 585, 1070 (~120 por pasada). Ver `scripts/verify-smooth.mjs`.
+   */
+  smooth(mesh: StdMesh, iterations = 1): number {
     const data = this.cache.get(mesh.uuid);
     if (!data || data.selected.size === 0) return 0;
-    const remove: number[] = [];
-    for (const f of data.selected) {
-      const neigh = data.adjacency.get(f) ?? [];
-      if (neigh.length === 0) continue;
-      let selNeigh = 0;
-      for (const g of neigh) if (data.selected.has(g)) selNeigh++;
-      if (selNeigh <= 1) remove.push(f);
+    let total = 0;
+    for (let pass = 0; pass < Math.max(1, iterations); pass++) {
+      const remove: number[] = [];
+      for (const f of data.selected) {
+        const neigh = data.adjacency.get(f) ?? [];
+        // Menos de 3 vecinos = alguna arista en el borde de la selección.
+        let selNeigh = 0;
+        for (const g of neigh) if (data.selected.has(g)) selNeigh++;
+        if (selNeigh <= 2) remove.push(f);
+      }
+      // Poda: sin caras que pelar, seguir iterando no aporta nada.
+      if (remove.length === 0) break;
+      for (const f of remove) data.selected.delete(f);
+      total += remove.length;
     }
-    for (const f of remove) data.selected.delete(f);
-    if (remove.length > 0) this.refreshColors(mesh);
-    return remove.length;
+    if (total > 0) this.refreshColors(mesh);
+    return total;
   }
 
   /** Rellenar = cerrar huecos rodeados de selección. */

@@ -41,6 +41,8 @@ class AppState {
   planeOffset = $state(0);
   clearance = $state(0.2);
   reliefDepth = $state(2);
+  // «Junta»: pasadas de Suavizar por clic (Fase 7).
+  smoothIterations = $state(1);
 
   // Pestaña activa del panel (Fase 6). Se ajusta sola al elegir una
   // herramienta, para que los controles visibles correspondan siempre a la
@@ -63,4 +65,5 @@ export const DEFAULTS = {
   planeOffset: 0,
   clearance: 0.2,
   reliefDepth: 2,
+  smoothIterations: 1,
 } as const;

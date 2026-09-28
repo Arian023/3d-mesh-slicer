@@ -218,14 +218,29 @@
         engine.setTransformMode(appState.transformMode);
     };
 
-    // Shift+rueda ajusta el tamaño del pincel sin mover la cámara.
+    // Rueda con modificador = ajuste de la herramienta activa, sin mover la
+    // cámara. Alt es el gesto de la herramienta de referencia; Shift se
+    // conserva por compatibilidad con lo ya implementado. El parámetro que
+    // cambia depende del modo (Fase 7):
+    //   pincel → tamaño · región → sensibilidad (grados)
     const onWheel = (e: WheelEvent) => {
-      if (!e.shiftKey || appState.selectionMode !== "brush") return;
+      if (!(e.altKey || e.shiftKey)) return;
+      const mode = appState.selectionMode;
+      if (!mode) return;
       e.preventDefault();
-      appState.brushSize = Math.min(
-        60,
-        Math.max(1, appState.brushSize + (e.deltaY < 0 ? 2 : -2)),
-      );
+      const dir = e.deltaY < 0 ? 1 : -1;
+      if (mode === "brush") {
+        appState.brushSize = Math.min(
+          60,
+          Math.max(1, appState.brushSize + dir * 2),
+        );
+      } else if (mode === "region") {
+        appState.regionAngle = Math.min(
+          90,
+          Math.max(5, appState.regionAngle + dir * 2),
+        );
+      }
+      appState.touch();
     };
 
     container.addEventListener("dragover", onDragOver);
