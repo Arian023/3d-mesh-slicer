@@ -8,7 +8,12 @@ SPA para visualizar, seleccionar, cortar y generar encastres en modelos `.stl`, 
 - **UI:** `m3-svelte` (Material 3) + `@ktibow/iconset-material-symbols`
 - **3D:** `three` (OrbitControls, TransformControls, STLLoader, STLExporter)
 - **Selección:** `three-mesh-bvh` (raycasting acelerado)
-- **Booleanos:** `manifold-3d` (WASM; el PLAN lo cita como `@manifold3d/js`, nombre antiguo)
+- **Booleanos:** `manifold-3d` (WASM; el plan original lo citaba como `@manifold3d/js`, nombre antiguo)
+
+## Documentación
+
+- [`PLAN.md`](PLAN.md) — plan vigente, fases 6+ (paridad con la herramienta de referencia).
+- [`docs/PLAN-2026-09-fases1-5.md`](docs/PLAN-2026-09-fases1-5.md) — plan original, conservado como historial.
 
 ## Uso
 

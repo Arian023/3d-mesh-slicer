@@ -3,7 +3,7 @@
 Aprendizajes verificados durante el desarrollo. Actualizar este archivo cuando se
 descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registro).
 
-## Stack real (corrige al PLAN.md)
+## Stack real (corrige a `docs/PLAN-2026-09-fases1-5.md`)
 
 - El PLAN cita `@manifold3d/js` (nombre obsoleto). El paquete real es
   **`manifold-3d@3.5.x`**.
