@@ -164,7 +164,7 @@
 
   async function createJoint() {
     if (!engine || appState.busy) return;
-    history.checkpoint(engine, "Crear encastre");
+    const mark = history.checkpoint(engine, "Crear encastre");
     appState.busy = true;
     appState.busyLabel = "Preparando encastre…";
     try {
@@ -177,6 +177,7 @@
       appState.statusMessage = `Encastre OK: ${res.pocketName} + ${res.pinName}`;
       snackbar("Encastre creado (macho + hembra)", undefined, true);
     } catch (err) {
+      history.abandon(mark);
       const msg = err instanceof Error ? err.message : String(err);
       appState.statusMessage = `Encastre fallido: ${msg}`;
       snackbar(`Encastre fallido: ${msg}`, undefined, true);
@@ -189,7 +190,7 @@
   /** «Aplicar corte»: parte la pieza en dos mitades por la zona pintada. */
   async function applyCut() {
     if (!engine || appState.busy) return;
-    history.checkpoint(engine, "Aplicar corte");
+    const mark = history.checkpoint(engine, "Aplicar corte");
     appState.busy = true;
     appState.busyLabel = "Midiendo la región…";
     try {
@@ -204,6 +205,7 @@
         `Holgura ${res.kerf.toFixed(2)} mm · material perdido ${res.lostVolume.toFixed(1)} mm³.`;
       snackbar(`Pieza partida en ${res.names.length}`, undefined, true);
     } catch (err) {
+      history.abandon(mark);
       const msg = err instanceof Error ? err.message : String(err);
       appState.statusMessage = `Corte fallido: ${msg}`;
       snackbar(`Corte fallido: ${msg}`, undefined, true);
@@ -216,7 +218,7 @@
   /** «Extraer pieza»: saca un tapón poco profundo (ojos, detalles). */
   async function extract() {
     if (!engine || appState.busy) return;
-    history.checkpoint(engine, "Extraer pieza");
+    const mark = history.checkpoint(engine, "Extraer pieza");
     appState.busy = true;
     appState.busyLabel = "Midiendo la región…";
     try {
@@ -233,6 +235,7 @@
         `(${res.trisBody.toLocaleString("es")} tris). Área ${res.area.toFixed(1)} mm².`;
       snackbar("Pieza extraída: ya puedes moverla", undefined, true);
     } catch (err) {
+      history.abandon(mark);
       const msg = err instanceof Error ? err.message : String(err);
       appState.statusMessage = `Extracción fallida: ${msg}`;
       snackbar(`Extracción fallida: ${msg}`, undefined, true);
@@ -244,7 +247,7 @@
 
   async function separate() {
     if (!engine || appState.busy) return;
-    history.checkpoint(engine, "Separar piezas");
+    const mark = history.checkpoint(engine, "Separar piezas");
     appState.busy = true;
     appState.busyLabel = "Analizando sólidos…";
     try {
@@ -252,6 +255,8 @@
         appState.busyLabel = label;
       });
       if (res.count <= 1) {
+        // Nada cambió: revocar o Deshacer volvería al mismo estado.
+        history.abandon(mark);
         appState.statusMessage = "La pieza ya era un único sólido.";
         snackbar(
           "Nada que separar: la pieza es un solo sólido",
@@ -266,6 +271,7 @@
       appState.statusMessage = `Separadas ${res.count} piezas (volumen ${(drift * 100).toFixed(3)}% de diferencia).`;
       snackbar(`Separadas ${res.count} piezas`, undefined, true);
     } catch (err) {
+      history.abandon(mark);
       const msg = err instanceof Error ? err.message : String(err);
       appState.statusMessage = `No se pudo separar: ${msg}`;
       snackbar(`No se pudo separar: ${msg}`, undefined, true);
@@ -277,7 +283,7 @@
 
   async function cutByPlane() {
     if (!engine || appState.busy) return;
-    history.checkpoint(engine, "Corte por plano");
+    const mark = history.checkpoint(engine, "Corte por plano");
     appState.busy = true;
     appState.busyLabel = "Preparando corte…";
     try {
@@ -292,6 +298,7 @@
         `${res.nameB} (${res.trisB.toLocaleString("es")} tris)`;
       snackbar("Corte por plano completado", undefined, true);
     } catch (err) {
+      history.abandon(mark);
       const msg = err instanceof Error ? err.message : String(err);
       appState.statusMessage = `Corte fallido: ${msg}`;
       snackbar(`Corte fallido: ${msg}`, undefined, true);

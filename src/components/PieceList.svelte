@@ -67,7 +67,7 @@
 
   async function merge() {
     if (!engine || appState.busy || engine.pieces.length < 2) return;
-    history.checkpoint(engine, "Combinar piezas");
+    const mark = history.checkpoint(engine, "Combinar piezas");
     appState.busy = true;
     appState.busyLabel = "Combinando piezas…";
     try {
@@ -77,6 +77,7 @@
         `${res.volume.toFixed(1)} mm³). ${res.note}`;
       snackbar(`Piezas combinadas en una sola`, undefined, true);
     } catch (err) {
+      history.abandon(mark);
       const msg = err instanceof Error ? err.message : String(err);
       appState.statusMessage = `No se pudo combinar: ${msg}`;
       snackbar(`No se pudo combinar: ${msg}`, undefined, true);

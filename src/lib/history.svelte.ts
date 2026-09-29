@@ -46,14 +46,29 @@ class History {
   canRedo = $derived(this.redoStack.length > 0);
 
   /** Guarda el estado previo a `label` como nuevo punto (ramifica: vacía rehacer). */
-  pushSnapshot(snapshot: SceneSnapshot, label: string) {
-    this.undoStack.push({ label, snapshot });
+  pushSnapshot(snapshot: SceneSnapshot, label: string): HistoryEntry {
+    const entry = { label, snapshot };
+    this.undoStack.push(entry);
     if (this.undoStack.length > MAX_STEPS) this.undoStack.shift();
     this.redoStack = [];
+    return entry;
   }
 
-  checkpoint(engine: SnapshotHost, label = "Acción") {
-    this.pushSnapshot(engine.takeSnapshot(), label);
+  checkpoint(engine: SnapshotHost, label = "Acción"): HistoryEntry {
+    return this.pushSnapshot(engine.takeSnapshot(), label);
+  }
+
+  /**
+   * Revoca un checkpoint cuya operación no cambió nada (fallo, o «nada que
+   * separar»): evita pasos fantasma que deshacen al mismo estado.
+   * Solo retira la entrada si sigue en la pila (un undo intermedio la habría
+   * consumido y entonces no hay nada que revocar).
+   */
+  abandon(entry: HistoryEntry): boolean {
+    const i = this.undoStack.indexOf(entry);
+    if (i < 0) return false;
+    this.undoStack.splice(i, 1);
+    return true;
   }
 
   undo(engine: SnapshotHost): string | null {

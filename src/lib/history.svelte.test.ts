@@ -174,6 +174,42 @@ describe("history: tope de pasos", () => {
   });
 });
 
+describe("history: revocar checkpoints vacíos", () => {
+  let engine: FakeEngine;
+
+  beforeEach(() => {
+    history.clear();
+    engine = new FakeEngine();
+  });
+
+  it("abandon retira el paso si la operación falló", () => {
+    history.clear();
+    const a = history.pushSnapshot([piece("pieza-1")], "Corte por plano");
+    expect(history.undoStack).toHaveLength(1);
+    expect(history.abandon(a)).toBe(true);
+    expect(history.undoStack).toHaveLength(0);
+    expect(history.canUndo).toBe(false);
+  });
+
+  it("abandon no toca nada si la entrada ya se consumió", () => {
+    history.clear();
+    history.pushSnapshot([piece("pieza-1")], "A");
+    const b = history.pushSnapshot([piece("pieza-1")], "B");
+    history.undo(engine);
+    // B pasó a redo: abandonarla en undo es un no-op seguro.
+    expect(history.abandon(b)).toBe(false);
+    expect(history.undoStack).toHaveLength(1);
+  });
+
+  it("abandon solo retira su propia entrada", () => {
+    history.clear();
+    history.pushSnapshot([piece("pieza-1")], "A");
+    const b = history.pushSnapshot([piece("pieza-1")], "B");
+    expect(history.abandon(b)).toBe(true);
+    expect(history.undoStack.map((e) => e.label)).toEqual(["A"]);
+  });
+});
+
 describe("history: las instantáneas conservan la selección", () => {
   let engine: FakeEngine;
 
