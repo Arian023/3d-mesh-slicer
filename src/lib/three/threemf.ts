@@ -7,6 +7,11 @@
 
 import * as THREE from "three";
 import { unzipSync } from "three/examples/jsm/libs/fflate.module.js";
+import {
+  MAX_DECOMPRESSED_BYTES,
+  MAX_PIECES_PER_FILE,
+  MAX_TRIS_PER_PIECE,
+} from "./limits.js";
 
 export interface ParsedMesh {
   name: string;
@@ -101,7 +106,10 @@ export function parseTransform3MF(s: string | null): THREE.Matrix4 {
   return m;
 }
 
-function parsePart(text: string): RawPart {
+function parsePart(
+  text: string,
+  opts: { maxTris: number } = { maxTris: MAX_TRIS_PER_PIECE },
+): RawPart {
   const doc = new DOMParser().parseFromString(text, "application/xml");
   const model = doc.documentElement;
   if (!model || localTag(model) !== "model") {
@@ -126,6 +134,14 @@ function parsePart(text: string): RawPart {
         const verts: number[] = [];
         for (const vs of children(meshEl, "vertices")) {
           for (const v of children(vs, "vertex")) {
+            // Tope DURANTE el parseo: un XML malicioso con cientos de millones
+            // de vértices agotaría la memoria antes de llegar a ninguna
+            // comprobación posterior.
+            if (verts.length / 3 >= opts.maxTris * 3) {
+              throw new Error(
+                `3MF: la malla supera el máximo de ${opts.maxTris.toLocaleString("es")} triángulos por pieza.`,
+              );
+            }
             verts.push(
               parseFloat(v.getAttribute("x") ?? "0"),
               parseFloat(v.getAttribute("y") ?? "0"),
@@ -136,6 +152,11 @@ function parsePart(text: string): RawPart {
         const tris: number[] = [];
         for (const ts of children(meshEl, "triangles")) {
           for (const t of children(ts, "triangle")) {
+            if (tris.length / 3 >= opts.maxTris) {
+              throw new Error(
+                `3MF: la malla supera el máximo de ${opts.maxTris.toLocaleString("es")} triángulos por pieza.`,
+              );
+            }
             tris.push(
               parseInt(t.getAttribute("v1") ?? "0", 10),
               parseInt(t.getAttribute("v2") ?? "0", 10),
@@ -182,7 +203,22 @@ function parsePart(text: string): RawPart {
 function normZipPath(p: string, baseDir: string): string {
   let rel = p.replace(/^\/+/, "");
   if (!rel.startsWith(baseDir) && !p.startsWith("/")) rel = `${baseDir}/${rel}`;
-  return rel.replace(/\/\.\//g, "/").replace(/\/{2,}/g, "/");
+  // Normalización léxica (resuelve `.` y `..`): todo queda en memoria y la
+  // búsqueda es exacta, así que un `../` fuera del ZIP falla cerrado; sin
+  // normalizar, `3D/../3D/x.model` y `3D/x.model` serían claves distintas.
+  const parts: string[] = [];
+  for (const seg of rel
+    .replace(/\/\.\//g, "/")
+    .replace(/\/{2,}/g, "/")
+    .split("/")) {
+    if (seg === "" || seg === ".") continue;
+    if (seg === "..") {
+      parts.pop();
+      continue;
+    }
+    parts.push(seg);
+  }
+  return parts.join("/");
 }
 
 function dirOf(zipPath: string): string {
@@ -193,9 +229,41 @@ function dirOf(zipPath: string): string {
 /**
  * Parsea un .3mf y devuelve las piezas del plato con transforms horneados.
  * `baseName` se usa para nombrar las piezas (p. ej. "brackets » objeto 1").
+ *
+ * `opts` permite inyectar topes menores en tests; en producción mandan los de
+ * `limits.ts`.
  */
-export function parse3MF(data: ArrayBuffer, baseName: string): ParsedMesh[] {
-  const zip = unzipSync(new Uint8Array(data)) as Record<string, Uint8Array>;
+export function parse3MF(
+  data: ArrayBuffer,
+  baseName: string,
+  opts: {
+    maxDecompressedBytes?: number;
+    maxTris?: number;
+    maxPieces?: number;
+  } = {},
+): ParsedMesh[] {
+  const {
+    maxDecompressedBytes = MAX_DECOMPRESSED_BYTES,
+    maxTris = MAX_TRIS_PER_PIECE,
+    maxPieces = MAX_PIECES_PER_FILE,
+  } = opts;
+  let zip: Record<string, Uint8Array>;
+  try {
+    zip = unzipSync(new Uint8Array(data)) as Record<string, Uint8Array>;
+  } catch {
+    throw new Error("3MF: el archivo no es un ZIP válido.");
+  }
+  // Tope anti zip-bomb ANTES de decodificar nada: la suma descomprimida es lo
+  // que comería la memoria.
+  let total = 0;
+  for (const v of Object.values(zip)) {
+    total += v.length;
+    if (total > maxDecompressedBytes) {
+      throw new Error(
+        "3MF: el archivo descomprimido supera el máximo permitido.",
+      );
+    }
+  }
   const names = Object.keys(zip);
   const rootPath = names.find((k) => /^3D\/[^/]*\.model$/.test(k));
   if (!rootPath)
@@ -207,7 +275,7 @@ export function parse3MF(data: ArrayBuffer, baseName: string): ParsedMesh[] {
     if (!part) {
       const raw = zip[p];
       if (!raw) throw new Error(`3MF: falta la parte externa ${p}.`);
-      part = parsePart(dec.decode(raw));
+      part = parsePart(dec.decode(raw), { maxTris });
       partCache.set(p, part);
     }
     return part;
@@ -277,6 +345,11 @@ export function parse3MF(data: ArrayBuffer, baseName: string): ParsedMesh[] {
   const root = getPart(rootPath);
   if (root.build.length === 0)
     throw new Error("3MF: el plato (build) no contiene piezas.");
+  if (root.build.length > maxPieces) {
+    throw new Error(
+      `3MF: demasiadas piezas (${root.build.length}, máximo ${maxPieces}).`,
+    );
+  }
   for (const item of root.build) {
     collect(rootPath, item.objectId, item.matrix.clone(), 0);
   }

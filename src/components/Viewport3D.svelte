@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { snackbar } from "m3-svelte";
   import { ThreeEngine } from "../lib/three/engine.js";
   import { triangleCount } from "../lib/three/engine.js";
   import { appState } from "../lib/stores.svelte.js";
@@ -50,10 +51,23 @@
     if (!engine) return;
     const list = Array.from(files);
     if (list.length === 0) return;
-    history.checkpoint(engine, "Importar modelo");
+    // El punto de historial solo se publica si entró al menos una pieza: si
+    // todo falla no hay nada que deshacer y el paso quedaría fantasma.
+    const snap = engine.takeSnapshot();
+    const before = engine.pieces.length;
     appState.isLoadingModel = true;
     try {
-      for (const f of list) await engine.loadModelFile(f);
+      for (const f of list) {
+        try {
+          await engine.loadModelFile(f);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          snackbar(`No se pudo cargar ${f.name}: ${msg}`, undefined, true);
+        }
+      }
+      if (engine.pieces.length > before) {
+        history.pushSnapshot(snap, "Importar modelo");
+      }
       syncPieces();
     } finally {
       appState.isLoadingModel = false;

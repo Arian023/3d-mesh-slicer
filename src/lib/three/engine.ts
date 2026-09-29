@@ -17,6 +17,11 @@ import {
   type SceneSnapshot,
 } from "../history.svelte.js";
 import { parse3MF } from "./threemf.js";
+import {
+  checkUploadSize,
+  MAX_PIECES_PER_FILE,
+  MAX_TRIS_PER_PIECE,
+} from "./limits.js";
 
 export interface Piece {
   id: string;
@@ -255,7 +260,19 @@ export class ThreeEngine {
   }
 
   async loadSTLBuffer(buffer: ArrayBuffer, fileName: string): Promise<Piece> {
-    const raw = this.loader.parse(buffer);
+    // `STLLoader.parse` lanza `RangeError` con buffers truncados o basura
+    // (lee el nº de caras del offset 80 sin validar): se traduce a un error
+    // con mensaje útil en vez de dejar una promesa rechazada sin explicar.
+    let raw: THREE.BufferGeometry;
+    try {
+      raw = this.loader.parse(buffer);
+    } catch {
+      throw new Error(`STL inválido o corrupto: ${fileName}.`);
+    }
+    if ((raw.attributes.position?.count ?? 0) === 0) {
+      raw.dispose();
+      throw new Error(`STL sin geometría: ${fileName}.`);
+    }
     // Soldar vértices duplicados: imprescindible para adyacencia (Fase 2) y
     // para booleanos manifold estancos (Fase 3+). `weldGeometry` borra
     // normal/uv antes de fusionar porque `mergeVertices` solo une vértices
@@ -312,12 +329,21 @@ export class ThreeEngine {
       this.events.onStatus("Solo se admiten archivos .stl, .3mf y .obj");
       return null;
     }
+    try {
+      checkUploadSize(file.size, file.name);
+    } catch (err) {
+      this.events.onStatus(err instanceof Error ? err.message : String(err));
+      return null;
+    }
     const buffer = await file.arrayBuffer();
     return this.loadSTLBuffer(buffer, file.name);
   }
 
   /** Despacha por extensión: .stl → una pieza; .3mf → una pieza por objeto; .obj → una pieza por malla. */
   async loadModelFile(file: File): Promise<Piece[]> {
+    // Tope ANTES de leer: un archivo gigante colgaría la pestaña al
+    // volcarlo a memoria (`arrayBuffer`/`text`) o al descomprimirlo.
+    checkUploadSize(file.size, file.name);
     if (/\.stl$/i.test(file.name)) {
       const p = await this.loadSTLBuffer(await file.arrayBuffer(), file.name);
       return [p];
@@ -344,8 +370,21 @@ export class ThreeEngine {
       );
       return [];
     }
+    // Un item del build puede expandirse en muchas piezas (componentes
+    // anidados): el tope del parser cubre items, este cubre piezas finales.
+    if (meshes.length > MAX_PIECES_PER_FILE) {
+      this.events.onStatus(
+        `3MF con demasiadas piezas (${meshes.length}, máximo ${MAX_PIECES_PER_FILE}).`,
+      );
+      return [];
+    }
     const created: Piece[] = [];
     for (const m of meshes) {
+      if (m.index.length / 3 > MAX_TRIS_PER_PIECE) {
+        throw new Error(
+          `${fileName}: una pieza supera el máximo de ${MAX_TRIS_PER_PIECE.toLocaleString("es")} triángulos.`,
+        );
+      }
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute(
         "position",
@@ -406,6 +445,13 @@ export class ThreeEngine {
     });
     if (baked.length === 0) {
       this.events.onStatus("OBJ sin geometría válida.");
+      return [];
+    }
+    if (baked.length > MAX_PIECES_PER_FILE) {
+      for (const b of baked) b.geometry.dispose();
+      this.events.onStatus(
+        `OBJ con demasiadas piezas (${baked.length}, máximo ${MAX_PIECES_PER_FILE}).`,
+      );
       return [];
     }
     // Un solo objeto → una pieza con el nombre del archivo; varios →

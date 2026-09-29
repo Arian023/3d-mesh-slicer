@@ -521,6 +521,33 @@ usuario: «se crea un capuchón en lugar de dividir la sección»):
   `h` = **altura del casquete** (`r − y` del plano), no la coordenada `y`:
   confundirlas da 13897 en vez de 310 y parece un bug del corte.
 
+## Subida de archivos: topes y parseo defensivo (seguridad)
+
+- La app es 100 % cliente, pero un archivo crafted cuelga la pestaña igual:
+  `STLLoader.parse` **lanza `RangeError`** con buffers < 84 bytes o basura
+  (lee el nº de caras del offset 80 sin validar; verificado en Node con
+  `ArrayBuffer(0)` y 100 bytes de `0x41`), y `unzipSync` de un 3MF expande sin
+  tope (zip-bomb). Todo archivo pasa por `limits.ts` (`checkUploadSize` con
+  `file.size` ANTES de `arrayBuffer()/text()`): 300 MB archivo, 1 GB
+  descomprimido 3MF, 256 piezas/archivo, 5 M tris/pieza (margen 20× sobre el
+  escaneo de 15 MB/300k caras). Cubierto en `limits.test.ts`.
+- `parse3MF` acepta `opts` con topes inyectables para no generar GB en tests;
+  en producción mandan los de `limits.ts`. El tope de vértices se comprueba
+  DURANTE el parseo (`parsePart`), no después: los `number[]` temporales ya
+  comerían la memoria. Cubierto en `threemf.test.ts` («topes anti-bomba»).
+- `normZipPath` normaliza `.`/`..` léxicamente. Todo queda en memoria y la
+  búsqueda es exacta, así que un `../` que escape falla cerrado («falta la
+  parte externa»); sin normalizar, `3D/../3D/x.model` ≠ `3D/x.model` y la pieza
+  se perdía en silencio.
+- `loadSTLBuffer` traduce el `RangeError` a `Error("STL inválido o corrupto")`
+  y rechaza geometría vacía; `Viewport3D.handleFiles` captura por archivo con
+  `snackbar` y solo publica el paso «Importar modelo» si entró ≥ 1 pieza (si
+  no, el historial quedaba con un paso fantasma).
+- Ruido de `pnpm lint`: los docs de skills de terceros en `.agents/` traen
+  bloques con marcadores de diff (`+++`) que el parser babel de Prettier no
+  entiende. `.prettierignore` excluye `.agents/`; si el ruido vuelve, mirar ahí
+  antes que en el código.
+
 ## Flujo de trabajo del repo
 
 - Commits **conventional por fase**: `feat(faseN): …`, `fix: …`, `chore: …`, `docs: …`.

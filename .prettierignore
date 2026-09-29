@@ -2,3 +2,6 @@ dist
 node_modules
 pnpm-lock.yaml
 public
+# Docs de skills de terceros: traen bloques con marcadores de diff (`+++`)
+# que el parser de Prettier no entiende y ensucian `pnpm lint`.
+.agents/

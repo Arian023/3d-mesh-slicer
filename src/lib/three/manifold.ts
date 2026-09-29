@@ -90,7 +90,6 @@ export async function splitActiveByPlane(
 ): Promise<PlaneCutResult> {
   const src = engine.getActiveMesh();
   if (!src) throw new Error("No hay pieza activa para cortar.");
-  const srcPiece = engine.pieces.find((p) => p.id === engine.activePieceId);
 
   // El plano se define en el centro de la pieza, como antes.
   src.geometry.computeBoundingBox();
@@ -110,7 +109,6 @@ export async function splitActiveByPlane(
   await replaceWith(engine, out.geometries, [name, name]);
   const a = engine.pieces[0];
   const b = engine.pieces[1];
-  void srcPiece;
   return {
     nameA: a?.name ?? "",
     nameB: b?.name ?? "",

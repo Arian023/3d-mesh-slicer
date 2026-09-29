@@ -333,6 +333,75 @@ describe('parse3MF: `printable="0"`', () => {
   });
 });
 
+describe("parse3MF: topes anti-bomba (seguridad)", () => {
+  it("un ZIP que no es ZIP falla con mensaje útil", () => {
+    const garbage = new Uint8Array([1, 2, 3, 4, 5]).buffer as ArrayBuffer;
+    expect(() => parse3MF(garbage, "m")).toThrow(/no es un ZIP válido/i);
+  });
+
+  it("el total descomprimido tiene tope (zip-bomb)", () => {
+    // 64 KB de ceros comprimen a casi nada: con tope inyectado de 1 KB el
+    // guardián tiene que saltar sin necesidad de generar 1 GB de verdad.
+    const big = pack({ "3D/3dmodel.model": "0".repeat(64 * 1024) });
+    expect(() => parse3MF(big, "m", { maxDecompressedBytes: 1024 })).toThrow(
+      /descomprimido supera el máximo/i,
+    );
+  });
+
+  it("una malla con más triángulos del tope se rechaza", () => {
+    // La caja trae 12 tris: con tope 10 el guardián tiene que saltar.
+    expect(() => parse3MF(simple3MF(), "m", { maxTris: 10 })).toThrow(
+      /máximo de 10 triángulos/i,
+    );
+  });
+
+  it("un plato con más piezas del tope se rechaza", () => {
+    const data = pack({
+      "3D/3dmodel.model": modelXml(`${boxXml("1")}\n${boxXml("2")}`, {
+        build: '<item objectid="1"/><item objectid="2"/>',
+      }),
+    });
+    expect(() => parse3MF(data, "m", { maxPieces: 1 })).toThrow(
+      /demasiadas piezas/i,
+    );
+  });
+
+  it("un `p:path` con `..` se normaliza y resuelve dentro del ZIP", () => {
+    // `3D/../3D/Objects/p.model` es la misma clave que `3D/Objects/p.model`:
+    // sin normalización serían claves distintas y la pieza se perdería.
+    const data = pack({
+      "3D/3dmodel.model": `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" ${NS} xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06">
+  <resources>
+    <object id="1" type="model">
+      <components><component objectid="2" path="3D/../3D/Objects/p.model"/></components>
+    </object>
+  </resources>
+  <build><item objectid="1"/></build>
+</model>`,
+      "3D/Objects/p.model": modelXml(boxXml("2", 10)),
+    });
+    const pieces = parse3MF(data, "plato");
+    expect(pieces).toHaveLength(1);
+    expect(pieces[0].positions.length / 3).toBe(8);
+  });
+
+  it("un `p:path` que escapa del ZIP falla cerrado", () => {
+    const data = pack({
+      "3D/3dmodel.model": `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" ${NS} xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06">
+  <resources>
+    <object id="1" type="model">
+      <components><component objectid="9" path="../../evil.model"/></components>
+    </object>
+  </resources>
+  <build><item objectid="1"/></build>
+</model>`,
+    });
+    expect(() => parse3MF(data, "plato")).toThrow(/falta la parte externa/i);
+  });
+});
+
 describe("parseTransform3MF", () => {
   beforeEach(() => {
     /* sin estado compartido */
