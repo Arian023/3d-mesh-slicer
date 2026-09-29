@@ -12,8 +12,8 @@ SPA para visualizar, seleccionar, cortar y generar encastres en modelos `.stl`, 
 
 ## Documentación
 
-- [`PLAN.md`](PLAN.md) — plan vigente, fases 6+ (paridad con la herramienta de referencia).
-- [`docs/PLAN-2026-09-fases1-5.md`](docs/PLAN-2026-09-fases1-5.md) — plan original, conservado como historial.
+1. [`PLAN-2026-09-fases1-5.md`](docs/PLAN-2026-09-fases1-5.md) — plan original, conservado como historial.
+2. [`PLAN-2026-09-fases6-14.md`](docs/PLAN-2026-09-fases6-14.md) — plan vigente, fases 6+.
 
 ## Uso
 
@@ -58,7 +58,7 @@ Para medir rendimiento (no falla, solo informa):
 
 ```bash
 pnpm bench                        # CSG y coste del hover
-MESH_BENCH_FACES=300000 pnpm bench  # a escala de escaneo real (tarda)
+MESH_BENCH_FACES=300000 pnpm bench  # a escala de un escaneo real (tarda)
 ```
 
 Y con un STL real de fuera del repo (no se incluye; el `.gitignore` lo excluye):
