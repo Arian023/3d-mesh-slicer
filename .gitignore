@@ -29,3 +29,6 @@ dist-ssr
 # STL de trabajo del usuario (no forman parte del repo)
 *.stl
 !samples/*.stl
+
+# Generado en cada build (hashes del manifiesto) — ver docs/DEPLOY.md
+deploy/preloads.snippet

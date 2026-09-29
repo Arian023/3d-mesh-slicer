@@ -1,0 +1,40 @@
+# Ejemplo para Caddy 2 en el PC de la LAN. Ver docs/DEPLOY.md.
+#
+# Instalación:
+#   1. `pnpm build && pnpm deploy:preloads` en el repo (o copiar `dist/`).
+#   2. Copiar `dist/` a /srv/3d-mesh-slicer y este archivo a /etc/caddy/Caddyfile
+#      (ajusta el dominio y `import` del snippet generado).
+#   3. `caddy fmt --overwrite /etc/caddy/Caddyfile && systemctl reload caddy`
+
+# Cambia esto por tu dominio (o :8080 en LAN sin dominio).
+slicer.ejemplo.es {
+	root * /srv/3d-mesh-slicer
+	file_server
+
+	# SPA de una sola página: todo lo que no sea fichero → index.html.
+	try_files {http.request.uri.path} /index.html
+
+	# Compresión (el JS/wasm ya van con gzip; zstd para navegadores nuevos).
+	encode zstd gzip
+
+	# Assets con hash: caché larga inmutable. El index.html (sin hash) nunca
+	# se cachea, o los despliegues no llegarían a los clientes.
+	header /assets/* Cache-Control "public, max-age=31536000, immutable"
+	header /*.wasm Content-Type "application/wasm"
+	header /index.html Cache-Control "no-cache"
+
+	# Preloads con los hashes reales (generado tras cada build).
+	# Si aún no existe, comenta esta línea hasta ejecutar `pnpm deploy:preloads`.
+	import /srv/3d-mesh-slicer/../repo/deploy/preloads.snippet
+
+	# Cabeceras de seguridad (valores verificados contra `dist/` — ver DEPLOY.md).
+	header {
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		# HSTS solo con dominio HTTPS real (Cloudflare Tunnel ya cifra).
+		# Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+}

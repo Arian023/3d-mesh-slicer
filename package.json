@@ -12,7 +12,8 @@
     "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json && tsc -p tsconfig.test.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "bench": "vitest bench"
+    "bench": "vitest bench",
+    "deploy:preloads": "node scripts/gen-caddy-preloads.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
