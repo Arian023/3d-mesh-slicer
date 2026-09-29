@@ -7,7 +7,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { STLLoader } from "three/addons/loaders/STLLoader.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
-import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
+import { weldGeometry } from "./weld.js";
 import type { TransformMode } from "../stores.svelte.js";
 import { SelectionManager, patchBVH } from "./selection.js";
 import type { CutPlane } from "./manifold-core.js";
@@ -255,14 +255,13 @@ export class ThreeEngine {
   }
 
   async loadSTLBuffer(buffer: ArrayBuffer, fileName: string): Promise<Piece> {
-    let geometry = this.loader.parse(buffer);
-    // Soldar vértices duplicados: imprescindible para adyacencia (Fase 2)
-    // y para booleanos manifold estancos (Fase 3+). mergeVertices solo suelda
-    // si los atributos coinciden: se eliminan normal/uv y se fusiona por posición.
-    geometry.deleteAttribute("normal");
-    geometry.deleteAttribute("uv");
-    geometry = mergeVertices(geometry, 1e-4);
-    geometry.computeVertexNormals();
+    const raw = this.loader.parse(buffer);
+    // Soldar vértices duplicados: imprescindible para adyacencia (Fase 2) y
+    // para booleanos manifold estancos (Fase 3+). `weldGeometry` borra
+    // normal/uv antes de fusionar porque `mergeVertices` solo une vértices
+    // cuyos atributos coincidan, y el STL viene con normal y uv por cara.
+    const geometry = weldGeometry(raw);
+    raw.dispose();
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
 
@@ -354,7 +353,7 @@ export class ThreeEngine {
       );
       geometry.setIndex(new THREE.BufferAttribute(m.index, 1));
       // Soldadura posicional como en STL (vértices duplicados entre caras).
-      const welded = mergeVertices(geometry, 1e-4);
+      const welded = weldGeometry(geometry);
       geometry.dispose();
       // El id/color los asigna addGeometry (incremento único del contador).
       const color = PALETTE[pieceCounter % PALETTE.length];
@@ -396,13 +395,8 @@ export class ThreeEngine {
       const geo = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
       // OBJLoader triangula (quads/ngons → tris) pero devuelve sopa no
       // indexada con normal/uv por cara: soldadura posicional obligatoria.
-      geo.deleteAttribute("normal");
-      geo.deleteAttribute("uv");
-      geo.deleteAttribute("color");
-      const nonIndexed = geo.index ? geo.toNonIndexed() : geo;
-      const welded = mergeVertices(nonIndexed, 1e-4);
-      if (geo !== nonIndexed) geo.dispose();
-      if (nonIndexed !== welded) nonIndexed.dispose();
+      const welded = weldGeometry(geo);
+      geo.dispose();
       const posCount = welded.attributes.position?.count ?? 0;
       if (posCount < 9) {
         welded.dispose();

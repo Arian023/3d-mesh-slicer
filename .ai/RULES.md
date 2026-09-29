@@ -3,6 +3,15 @@
 Aprendizajes verificados durante el desarrollo. Actualizar este archivo cuando se
 descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registro).
 
+> **Qué se escribe aquí y dónde se comprueba.** Una regla que está cubierta por
+> un test no necesita una cifra repetida en este archivo: el test es la fuente
+> de verdad y seactualiza solo. Aquí queda lo que un test **no** puede
+> comprobar: trampas de herramientas, decisiones de rendimiento con su contexto,
+> y hallazgos cuya explicación importa aunque el test ya lo fije.
+>
+> Para saber si algo está verificado: `pnpm test` (172 tests, headless, sin DOM
+> en su mayoría). Los ficheros `*.test.ts` viven junto al módulo que prueban.
+
 ## Stack real (corrige a `docs/PLAN-2026-09-fases1-5.md`)
 
 - El PLAN cita `@manifold3d/js` (nombre obsoleto). El paquete real es
@@ -12,18 +21,26 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   estático). `splitByPlane(normal, originOffset)` devuelve `[plus, minus]`.
 - `ofMesh()` **lanza** `ManifoldError` (`code: 'NotManifold'`) si la malla no es
   estanca: capturar con try/catch, no basta con comprobar `status()` después.
+  Cubierto en `manifold-core.test.ts`.
 
 ## Three.js: soldadura de vértices (crítico)
 
+- **La soldadura es `weldGeometry()` y solo `weldGeometry()`**
+  (`src/lib/three/weld.ts`). Estaba copiada en tres sitios (STL, OBJ, 3MF) y
+  una divergencia entre copias rompe la app sin error visible. No la
+  reimplementes: llama a la función. Cubierto en `weld.test.ts`.
 - `mergeVertices` solo fusiona vértices si **todos los atributos coinciden**.
-  Como cada cara trae su propia normal/uv, un soup STL **nunca suelda** tal cual.
-- Procedimiento obligatorio antes de fusionar:
-  `deleteAttribute('normal')` + `deleteAttribute('uv')` → `mergeVertices(geo, 1e-4)`
-  → `computeVertexNormals()`. Verificado: caja pasa de 36 a 8 vértices.
-- Sin esto fallan la adyacencia por aristas (Fase 2: región/crear/suavizar/rellenar
-  quedan inertes) y los booleanos Manifold (Fase 3+).
-- `STLLoader` devuelve geometría **no indexada** (sopa). Toda la selección y la
-  conversión a Manifold asumen geometría indexada y soldada tras la carga.
+  Medido sobre un STL binario: el `STLLoader` no devuelve UV (el formato no las
+  tiene), solo normales, y aun así la fusión ingenua **parcialmente** suelda —
+  36→24 en una caja y 2160→1488 en una esfera en vez de 2160→362. Parece
+  soldada y no lo está. Por eso hay que borrar `normal`/`uv`/`color` antes.
+- `mergeVertices` **cuantiza a una rejilla** de la tolerancia, no compara
+  distancias: dos vértices a 0,0005 con tolerancia 1e-4 NO se funden si caen en
+  celdas distintas. No des por hecho que «cerca de la tolerancia» fusiona.
+- Sin soldar, la **adyacencia por aristas queda a 0%** y por eso Región, Crear,
+  Suavizar y Rellenar quedan inertes. Es el fallo real que protege la soldadura.
+  (Manifold NO depende de ella: `geometryToManifold` llama a `mesh.merge()`
+  internamente y acepta la sopa. Verificado con 8000 mm³ exactos.)
 - three r169+: `TransformControls` **ya no es un `Object3D`** (ahora extiende
   `Controls`). A la escena se añade `controls.getHelper()`; añadir el control
   falla con `Object3D.add: object not an instance of THREE.Object3D`.
@@ -54,20 +71,26 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
 - `shapecast` con `intersectsBounds`/`intersectsTriangle` para el pincel esférico;
   para el resto basta iterar caras (100–200k caras son aceptables en un evento).
 - **`smooth()` y el criterio de erosión:** «Suavizar» es erosión de la
-  selección, una capa de borde por pasada. El criterio correcto es
-  `selNeigh <= 2` (la cara conserva alguna arista sin compartir con otra
-  seleccionada). El `<= 1` original **parecía funcionar pero era casi inerte**:
-  solo pelaba esquinas sueltas y a la segunda pasada quitaba 1 cara. Medido
-  sobre un casquete de esfera (2976 caras, 1488 seleccionadas), Junta
-  1/2/3/5/10 quita: `<=1` → 49, 50, 50, 50, 50 · `<=2` → 125, 246, 363, 585,
-  1070 (~120 por pasada, monótono). Sin selección **no hay borde** y `smooth`
-  no quita nada: probar con la región completa da 0 y parece un bug.
-- **Coste de `region()` (Fase 8, medido en `scripts/bench-region-hover.mjs`):**
-  el flood fill escala con las caras, y **no** con las de la región. Esferas
-  indexadas, 30° de sensibilidad, cara visible: 924 caras → p95 2.4 ms · 9 940 →
-  p95 6.1 ms · 49 612 → p95 29.0 ms · 199 080 → **p95 159 ms**. Por eso el
-  preview de hover tiene el techo `HOVER_MAX_FACES = 60 000`: por encima no se
-  recorre la región y se resalta solo la cara bajo el cursor (raycast BVH O1).
+  selección, una capa de borde por pasada. El criterio es
+  `SMOOTH_EDGE_NEIGHBOURS = 2` (la cara conserva alguna arista sin compartir
+  con otra seleccionada) y vive como constante en `selection.ts`. El `<= 1`
+  original **parecía funcionar pero era inerte**: con la malla bien soldada de
+  la app se pelan **0 caras**, porque en el borde de una región casi todas las
+  caras ya tienen 2 de sus 3 vecinos dentro. Con `<= 2` se pela un anillo
+  entero por pasada. Sin selección, o con toda la malla seleccionada, no hay
+  borde y `smooth` no quita nada: no es un bug. Todo en `selection.test.ts`,
+  con el criterio viejo reproducido en un test para que se vea por qué
+  importaba. (Las cifras 125/246/363/585/1070 que había aquí se midieron sobre
+  una esfera con la costura de UV sin fundir, 1615 vértices; con la malla bien
+  soldada son 48 por pasada. La conclusión es la misma.)
+- **Coste de `region()` (Fase 8):** el flood fill escala con las caras de la
+  MALLA, y **no** con las de la región. Medido con `pnpm bench`
+  (`region-hover.bench.ts`) sobre esferas soldadas: 924 caras → 0,17 ms ·
+  9 940 → 3,1 ms · 49 612 → 22 ms · 199 080 → **35 ms** de media por pintado.
+  Por eso el preview de hover tiene el techo `HOVER_MAX_FACES = 60 000`: por
+  encima no se recorre la región y se resalta solo la cara bajo el cursor, que
+  a 199 080 caras son **0,004 ms** (un raycast BVH O1 frente a 35 ms: ×9000).
+  El umbral está comprobado en `selection.test.ts`; el bench solo mide.
 - La caché de `SelectionManager` es **por `mesh.uuid`**, y guarda un `Set` de
   caras seleccionadas + un `Map` de adyacencia por malla: si una malla se
   descarta sin llamar a `forget()`, esa entrada queda huérfana para siempre.
@@ -93,8 +116,14 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   de 20 mm con profundidad 2 la suma extraído+resto daba 8001.385 en vez de 8000. Medido ahora: 800.000 exacto en los tres casos.
 - El `eps` (≈ `diagonal × 1e-4`) existe para que el booleano no encuentre
   caras coplanares con la superficie seleccionada.
+- `splitThroughSelection` **no recibe el módulo de Manifold**: solo llama a
+  `trimByPlane` sobre el sólido que le pasan. Ese parámetro sobrante lo delató
+  `noUnusedParameters` al añadir los tests; ya está quitado.
 
 ## CDP: dos trampas que hacen mentir los tests
+
+Nada de esto lo cubre Vitest: son trampas del navegador, y son la razón por la
+que la verificación de UI sigue siendo manual.
 
 - **Foco perdido → los clics desaparecen en silencio.** Si aparece un target
   `browser_ui` en `/json/list` (típico `chrome://omnibox-popup`, la barra de
@@ -107,20 +136,32 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
 - Los scripts de verificación por CDP son **frágiles al orden**: cargar el
   modelo por `DataTransfer` + `DragEvent` sí funciona (sintético, el loader no
   distingue), pero escribir el STL a mano **exige el nº de triángulos en el
-  offset 80**: sin él la malla carga con 0 vértices y todo lo que midas da 0.
+  offset 80**: sin él la malla carga con 0 vértices y todo lo que mides da 0.
 
-## Verificación headless de la lógica geométrica
+## Verificación: Vitest en vez de scripts sueltos
 
-- Node 22.6+ carga los `.ts` del repo **sin transpilar** con
-  `node --experimental-strip-types`, siempre que el módulo solo importe
-  paquetes de `node_modules` (sin imports relativos con extensión `.js`).
-  `selection.ts` cumple; `manifold.ts` y `engine.ts` no (importan `./engine.js`).
-- Para los que no cumplen: `node_modules/.bin/esbuild` (viene con Vite)
-  permite empaquetarlos a un `.mjs` temporal.
-- Un script de verificación debe **importar el módulo real**, no reimplementar
-  su lógica: al reimplementarla se puede "validar" un criterio y que luego el
-  de verdad sea otro.
-- Los scripts de verificación viven en `scripts/*.mjs` y son parte del repo.
+Antes se hacía con `scripts/*.mjs` que había que ejecutar a mano, uno por uno.
+Ahora es `pnpm test` (172 tests, ~1 s) y `pnpm bench`. Los tests viven junto al
+módulo que prueban, en `src/**/*.test.ts`.
+
+- **Un test importa el módulo real, nunca lo reimplementa.** Al reimplementar
+  una fórmula se puede «validar» un criterio y que luego el de verdad sea otro:
+  pasó con el validador de 3MF, que daba `id` y `pindex` equivocados.
+- **El cuerpo de un `describe` se evalúa al COLECTAR los tests, antes de
+  `beforeAll`.** Construir geometría o llamar a Manifold ahí da `undefined` sin
+  ningún aviso. La solución son helpers perezosos:
+  `const base = () => toManifold(…)`.
+- **No afirmes tiempos en un test.** Dependen de la máquina y dan falsos rojos.
+  Se comprueba el COMPORTAMIENTO que motivó la cifra (por ejemplo, que por
+  encima de `HOVER_MAX_FACES` el preview cae a una sola cara) y el tiempo se
+  mide en `*.bench.ts`, que no falla.
+- **Un test que lee ficheros del repo usa `readFileSync` a propósito**, con su
+  propio tsconfig (`tsconfig.test.json`) para que los tipos de Node no se cuelen
+  en la app, que corre en el navegador.
+- Lo que **no** se puede testear aquí: el motor (necesita WebGL), los
+  componentes Svelte montados y la UI real. Para eso sigue estando el CDP.
+- `scripts/` conserva solo `make-samples.mjs`, que GENERA archivos y no
+  verifica nada. El resto se ha convertido en `*.test.ts` o `*.bench.ts`.
 
 ## m3-svelte 7.x + Vite
 
@@ -150,9 +191,14 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   respeta `unit` (a mm) e ignora `printable="0"`. Una pieza por objeto del plato.
 - Cada pieza 3MF se **centra en el origen** (como los STL); se pierde la
   disposición relativa del plato. Materiales/colores del 3MF: ignorados (MVP).
-- Para testear el parseo XML en Node se inyectó `DOMParser` de `@xmldom/xmldom`
-  como devDependency **temporal** (añadir → test → `pnpm remove`); el parser solo
-  usa `getElementsByTagName`/`childNodes`/`getAttribute` para ser compatible.
+- Para testear el parseo XML en Node se inyecta `DOMParser` de `@xmldom/xmldom`
+  (devDependency **permanente** desde que hay tests: quitarla los rompe). El
+  parser solo usa `childNodes`/`localName`/`getAttribute` para ser compatible
+  con un DOM real y no con el de xmldom. Cubierto en `threemf.test.ts`.
+- La convención del transform es `m00 m01 m02 m10 m11 m12 m20 m21 m22 m30 m31 m32`:
+  la **traslación va en las posiciones 9-11**, no en las tres últimas. Escribirla
+  al final produce una matriz degenerada (una fila a cero) y la pieza aparece
+  achatada, sin ningún error. Un test lo fija para ambas cosas.
 
 ## Formatos: OBJ además de STL/3MF (`engine.loadOBJBuffer`)
 
@@ -189,6 +235,14 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   `aria-pressed` + cambio de `variant` (filled/tonal, filled/outlined) según
   estado (`src/lib/modes.ts`: `setTransformMode/setSelectionMode/clearModes`,
   usados por botones y atajos).
+- **Los botones y los atajos llaman a las MISMAS funciones**, que es lo que
+  evita que se desincronicen. Ojo a la asimetría: `setSelectionMode` **alterna
+  sola** (mismo modo dos veces → null) pero `setTransformMode` **no**: el toggle
+  lo hace quien llama (`appState.transformMode === "translate" ? null : …`).
+  No es un descuido, pero sí un pie: hay un test que lo fija por si alguien
+  unifica el comportamiento. Todo en `modes.test.ts`, junto a la comprobación de
+  que transformación y selección nunca están activas a la vez y de que la
+  pestaña del panel sigue a la última herramienta usada.
 - Los radios X/Y/Z sí usan `label+input` pero SIN onclick (nativo + `onchange`):
   esos funcionan, no tocar.
 - Atajos globales en `App.svelte` (`onKey`): V/R/S + 1/2/3 (mover/rotar/escala),
@@ -290,6 +344,9 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
 - Los pasos anclan a `[data-tour="upload|viewport|transform|selection|cut|pieces|export"]`.
   El anclaje necesita **caja propia**: `display: contents` deja al elemento sin
   rectángulo y driver.js no lo puede resaltar (usar flex inline en wrappers).
+  `tour.test.ts` comprueba que esas 7 anclas existen en los `.svelte` y que no
+  hay ningún `data-tour` huérfano: renombrar un atributo rompe el paso sin
+  error de consola, y el test lo pilla antes de que lo vea el usuario.
 - Autoarranque una sola vez (700 ms tras montar, perfil fresco verificado por
   CDP); reapertura con botón (?) de la topbar (icono `info`, existe en el
   iconset) o tecla `H`. `pnpm check` 0 errores + `pnpm build` OK + smoke CDP
@@ -340,7 +397,7 @@ descubra algo que evite repetir errores. Ver `AGENTS.md` (obligación de registr
   `e.shiftKey`). El preview de hover se apaga con `e.buttons !== 0` para que no
   salte en cada fotograma mientras la cámara se mueve.
 
-## 3MF: no existe `ThreeMFExporter` en three
+## 3MF: exportación, y el bug que solo un test de esquema detectó
 
 El plan daba por hecho que three traía `ThreeMFExporter`. **Es falso** en
 r186: `ls node_modules/three/examples/jsm/exporters/` solo tiene DRACO, EXR,
@@ -355,17 +412,29 @@ distinto; cada `<object>` lo referencia con `pid`/`pindex`.
 `displaycolor` **exige canal alfa** (`#RRGGBBFF`), si no algunos visores lo
 rechazan.
 
+**`<vertices>` y `<triangles>` van DENTRO de un `<mesh>`.** El esquema del core
+de 3MF es `<object><mesh><vertices/><triangles/></mesh></object>`. La primera
+versión de `export3mf.ts` los escribía directamente dentro de `<object>`: el
+archivo se descargaba bien, no daba ningún error, y el laminador lo rechazaba.
+Lo destapó `export3mf.test.ts`, que parsea el XML de verdad; el validador
+anterior (`scripts/verify-3mf.mjs`, ya eliminado) no lo miraba porque solo
+contaba `<vertex>` y `<triangle>`.
+
 **Un 3MF mal formado no da ningún error en el navegador**: se descarga bien y
-el laminador lo rechaza en silencio. Por eso `scripts/verify-3mf.mjs` valida la
-estructura, los índices de cada malla y los colores. Al escribir regex para
-parsear el XML, **trocear por `<object` y sacar cada atributo por separado**: un
+el laminador lo rechaza en silencio. Por eso `build3mf()` (la parte pura que
+devuelve los bytes, separada de `export3mf()` que solo descarga) tiene un test
+que comprueba la estructura, los índices de cada malla, los colores y el
+escapado XML. Al parsearlo en un test, **usa un DOM de verdad, no regex**: un
 único regex con grupos opcionales sobre la etiqueta da `id` y `pindex`
-equivocados porque los cuantificadores perezosos se saltan el grupo opcional.
+equivocados porque los cuantificadores perezosos se saltan el grupo opcional
+(le pasó a ese validador). Y cuidado con comparar por `localName`: en algunos
+parsers DOM sale vacío y el helper acaba sin encontrar nada y el test «pasa»
+sin comprobar nada.
 
 ## Rendimiento: por qué el CSG va en un Worker (no es opcional)
 
-Medido con `scripts/bench-csg.mjs` sobre un escaneo real (llave inglesa,
-`Spanner-stl.stl`: 300 000 triángulos, 15 MB), **en el hilo principal**:
+Medido sobre un escaneo real (llave inglesa, `Spanner-stl.stl`: 300 000
+triángulos, 15 MB), **en el hilo principal**:
 
 | operación            | tiempo      |
 | -------------------- | ----------- |
@@ -387,7 +456,11 @@ peor caso, con 0 errores de consola.
   rechazan **todas** las promesas pendientes o la UI se queda en «Cortando…».
 - La **petición va como copia**, no transferida: son ~5 MB y `structuredClone`
   los copia en ~5 ms frente a 3902 ms del booleano. Solo la **respuesta** se
-  transfiere.
+  transfiere. Que `geometryToBuffers` COPIE y no referencie está comprobado en
+  `csg-protocol.test.ts`: si compartiera buffers, vaciar la malla de la escena.
+- Para reproducir estas cifras: `MESH_BENCH_FACES=300000 pnpm bench`. El
+  bench viene con 50 000 caras por defecto porque a escala real una sola
+  operación tarda segundos y el bench se eterniza.
 - `self.postMessage(msg, transfer)` en un worker no compila con la declaración
   global de TypeScript (lo tipa como `Window`, que exige `targetOrigin`):
   castear localmente en vez de meter la lib `WebWorker` en el tsconfig de la app.
@@ -437,15 +510,31 @@ usuario: «se crea un capuchón en lugar de dividir la sección»):
   casi idénticas. **Cada botón debe decir en su texto qué hace**, o el usuario
   no sabe cuál pulsar.
 - Pintar una superficie **cerrada** (una esfera entera) anula la normal media
-  y no hay plano: hay que rechazarlo con un mensaje que lo explique.
+  y no hay plano: hay que rechazarlo con un mensaje que lo explique. Lo mismo
+  pasa con una banda que envuelve 360°: en un cilindro o una esfera sus
+  normales se cancelan y `buildPinSoup` lanza. Para cortar hace falta una
+  región **conexa** con normal media no nula (un casquete polar, una arista).
+- El plano sale del **centroide** de la región, así que tiene que caer DENTRO
+  del sólido para que lo atraviese. En una caja, pintar la cara de arriba da un
+  plano tangente y `splitThroughSelection` avisa en vez de partir. Y con un
+  casquete de esfera, la fórmula cerrada del casquete es `π·h²(3r−h)/3` con
+  `h` = **altura del casquete** (`r − y` del plano), no la coordenada `y`:
+  confundirlas da 13897 en vez de 310 y parece un bug del corte.
 
 ## Flujo de trabajo del repo
 
 - Commits **conventional por fase**: `feat(faseN): …`, `fix: …`, `chore: …`, `docs: …`.
-- Antes de cada commit: `pnpm check` (0 errores) + `pnpm build` OK.
-- La lógica geométrica (Manifold, three) se puede **verificar headless en Node**
-  (`node --input-type=module -e …`): three y manifold-3d funcionan sin DOM.
-  No dar por buena una operación booleana sin comprobar volúmenes/triángulos.
+- Antes de cada commit: `pnpm check` (0 errores) + `pnpm test` + `pnpm lint` +
+  `pnpm build`. Los cuatro, no solo el primero.
+- **No dar por buena una operación booleana sin comprobar números**
+  (volúmenes, nº de triángulos, deriva). Un `subtract` que sale mal no lanza:
+  devuelve un sólido plausible y equivocado. `manifold-core.test.ts` es el
+  sitio donde eso se comprueba, con cifras exactas y con la fórmula cerrada
+  como referencia independiente cuando existe.
 - Al editar con reemplazo exacto, si `oldString` termina en salto de línea hay
   riesgo de unir líneas: comprobar con `grep`/`read` después de ediciones
-  delicadas (ya causó dos corrupciones menores en `ControlPanel.svelte`).
+  delicadas (ya causó dos corrupciones menores en `ControlPanel.svelte`). Con
+  caracteres acentuados, `edit` falla a veces por normalización Unicode:
+  cuando pasa, usar `python3` con `io.open(..., encoding="utf-8")`.
+- Los tests también se typechean (`tsconfig.test.json`), así que `pnpm check`
+  los cubre: un test mal tipado es un test que no compila.

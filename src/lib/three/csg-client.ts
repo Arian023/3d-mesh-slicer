@@ -183,7 +183,6 @@ async function runOnMain(
     case "through": {
       onProgress("Midiendo la región…");
       const r = splitThroughSelection(
-        mod,
         base,
         geo,
         faces,

@@ -3,7 +3,17 @@
 // (máx. 30 pasos). Cada entrada lleva etiqueta para el desplegable de historial.
 
 import * as THREE from "three";
-import type { ThreeEngine } from "./three/engine.js";
+/**
+ * Lo único que el historial necesita del motor: leer el estado actual y
+ * restaurarlo. Se declara como interfaz mínima en vez de como `ThreeEngine`
+ * para poder ejercitarlo con un doble en los tests sin montar un WebGL, y
+ * deja claro que el historial NO depende del motor.
+ */
+export interface SnapshotHost {
+  takeSnapshot(): SceneSnapshot;
+  /** Devuelve `void` a propósito: quien llama solo quiere que se aplique. */
+  restoreSnapshot(snapshot: SceneSnapshot): void;
+}
 
 export interface PieceSnapshot {
   id: string;
@@ -42,11 +52,11 @@ class History {
     this.redoStack = [];
   }
 
-  checkpoint(engine: ThreeEngine, label = "Acción") {
+  checkpoint(engine: SnapshotHost, label = "Acción") {
     this.pushSnapshot(engine.takeSnapshot(), label);
   }
 
-  undo(engine: ThreeEngine): string | null {
+  undo(engine: SnapshotHost): string | null {
     const entry = this.undoStack.pop();
     if (!entry) return null;
     this.redoStack.push({
@@ -57,7 +67,7 @@ class History {
     return entry.label;
   }
 
-  redo(engine: ThreeEngine): string | null {
+  redo(engine: SnapshotHost): string | null {
     const entry = this.redoStack.pop();
     if (!entry) return null;
     this.undoStack.push({
@@ -73,7 +83,7 @@ class History {
    * (tantos Deshacer como sea necesario). Devuelve pasos y etiqueta destino.
    */
   undoTo(
-    engine: ThreeEngine,
+    engine: SnapshotHost,
     index: number,
   ): { steps: number; label: string } | null {
     if (!Number.isInteger(index) || index < 0 || index >= this.undoStack.length)
@@ -86,7 +96,7 @@ class History {
 
   /** Rehace hasta dejar vigente el estado guardado en `redoStack[index]`. */
   redoTo(
-    engine: ThreeEngine,
+    engine: SnapshotHost,
     index: number,
   ): { steps: number; label: string } | null {
     if (!Number.isInteger(index) || index < 0 || index >= this.redoStack.length)

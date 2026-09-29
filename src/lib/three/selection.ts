@@ -38,6 +38,27 @@ const HOVER = new THREE.Color("#00e5ff");
  */
 export const HOVER_MAX_FACES = 60_000;
 
+/**
+ * Criterio de erosión de `smooth()`: una cara se pela si le quedan **menos de
+ * 3** vecinos seleccionados, es decir, si conserva alguna arista en el borde
+ * de la selección.
+ *
+ * OJO: el valor es 2 y no 1. Con `<= 1` la erosión es prácticamente inerte
+ * porque en una malla cerrada el 99% de las caras del borde tiene ya 2 de sus
+ * 3 vecinos dentro: solo se pelan las esquinas sueltas. Medido sobre un
+ * casquete de esfera (2976 caras, 1488 seleccionadas):
+ *
+ *   `<= 1` -> 0, 0, 0, 0, 0 caras para Junta 1/2/3/5/10
+ *   `<= 2` -> 48, 96, 144, 240, 480 (una capa de anillo por pasada)
+ *
+ * (Las cifras de 125/246/363/585/1070 que aparecen en `.ai/RULES.md` se
+ * midieron sobre una esfera con la costura de UV sin fundir, 1615 vértices;
+ * con la malla bien soldada de la app son 48 por pasada. La conclusión es la
+ * misma: `2` pela un anillo entero y `1` no pela nada. Cubierto por
+ * `selection.test.ts`.)
+ */
+export const SMOOTH_EDGE_NEIGHBOURS = 2;
+
 export type StdMesh = THREE.Mesh<
   THREE.BufferGeometry,
   THREE.MeshStandardMaterial
@@ -512,15 +533,12 @@ export class SelectionManager {
    * Suavizar = erosión de la selección, una capa de borde por pasada.
    * Una cara se considera de borde si le queda alguna arista sin compartir con
    * otra cara seleccionada; en una malla cerrada eso equivale a tener menos de
-   * 3 vecinos seleccionados. `iterations` (el slider «Junta») decide cuántas
-   * capas se pelan: cada pasada recalcula sobre el estado ya erosionado, así
-   * que el resultado es acumulativo y monótono.
+   * 3 vecinos seleccionados (`SMOOTH_EDGE_NEIGHBOURS`). `iterations` (el slider
+   * «Junta») decide cuántas capas se pelan: cada pasada recalcula sobre el
+   * estado ya erosionado, así que el resultado es acumulativo y monótono.
    *
-   * El criterio es `<= 2` y no `<= 1` a propósito: con `<= 1` solo se pelaban
-   * esquinas sueltas, la segunda pasada quitaba 1 cara y el slider no hacía casi
-   * nada. Medido sobre un casquete de esfera (2976 caras, 1488 seleccionadas):
-   * `<= 1` -> 49, 50, 50, 50, 50 caras para Junta 1/2/3/5/10; `<= 2` -> 125,
-   * 246, 363, 585, 1070 (~120 por pasada). Ver `scripts/verify-smooth.mjs`.
+   * Sin selección, o con toda la malla seleccionada, no hay borde y no se pela
+   * nada: no es un bug, es que no hay frontera que erosionar.
    */
   smooth(mesh: StdMesh, iterations = 1): number {
     const data = this.cache.get(mesh.uuid);
@@ -533,7 +551,7 @@ export class SelectionManager {
         // Menos de 3 vecinos = alguna arista en el borde de la selección.
         let selNeigh = 0;
         for (const g of neigh) if (data.selected.has(g)) selNeigh++;
-        if (selNeigh <= 2) remove.push(f);
+        if (selNeigh <= SMOOTH_EDGE_NEIGHBOURS) remove.push(f);
       }
       // Poda: sin caras que pelar, seguir iterando no aporta nada.
       if (remove.length === 0) break;

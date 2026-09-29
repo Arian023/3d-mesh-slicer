@@ -8,8 +8,8 @@
 // la API pública que opera sobre el motor.
 
 import * as THREE from "three";
-import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import type { ManifoldToplevel } from "manifold-3d";
+import { weldGeometry } from "./weld.js";
 
 /** Cualquier instancia de Manifold (evita repetir el tipo gigante). */
 export type Manifold = InstanceType<ManifoldToplevel["Manifold"]>;
@@ -27,15 +27,10 @@ export function bakedWorldGeometry(
   geometry: THREE.BufferGeometry,
   matrix: THREE.Matrix4,
 ): THREE.BufferGeometry {
+  // La transformación se aplica ANTES de soldar: si se soldara primero, dos
+  // vértices que colapsan al moverse quedarían duplicados para siempre.
   const geo = geometry.clone().applyMatrix4(matrix);
-  const nonIndexed = geo.index ? geo.toNonIndexed() : geo;
-  // Fusión puramente posicional (sin normal/uv) + soldadura manifold.
-  nonIndexed.deleteAttribute("normal");
-  nonIndexed.deleteAttribute("uv");
-  nonIndexed.deleteAttribute("color");
-  const indexed = mergeVertices(nonIndexed, 1e-4);
-  indexed.computeVertexNormals();
-  return indexed;
+  return weldGeometry(geo);
 }
 
 export function geometryToManifold(
@@ -444,9 +439,12 @@ export interface ThroughCutResult {
  * `clearance` es el juego entre las dos mitades: se obtiene retirando una losa
  * de ese grosor con dos `trimByPlane`. Es el mismo hueco que deja el cabezal
  * de impresión, y evita que las dos partes se fundan al imprimirlas.
+ *
+ * NO recibe el módulo de Manifold a propósito: solo llama a `trimByPlane` sobre
+ * el sólido que le pasan, así que no construye nada nuevo. (Parámetro que se
+ * olvidó quitar y que `noUnusedParameters`painter delata.)
  */
 export function splitThroughSelection(
-  mod: ManifoldModule,
   base: Manifold,
   geo: THREE.BufferGeometry,
   faces: Set<number>,

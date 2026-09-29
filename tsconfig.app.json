@@ -17,5 +17,8 @@
     "checkJs": true,
     "moduleDetection": "force"
   },
-  "include": ["src/**/*.ts", "src/**/*.js", "src/**/*.svelte"]
+  "include": ["src/**/*.ts", "src/**/*.js", "src/**/*.svelte"],
+  // Tests y benches se typechean aparte (tsconfig.test.json) porque usan APIs
+  // de Node que la app —que corre en el navegador— no debe conocer.
+  "exclude": ["src/**/*.test.ts", "src/**/*.bench.ts"]
 }

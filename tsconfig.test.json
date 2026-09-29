@@ -1,0 +1,30 @@
+{
+  // Typecheck de los tests. Van aparte de `tsconfig.app.json` porque usan APIs
+  // de Node (`node:fs`, `readFileSync`) que la app —que corre en el navegador—
+  // no debe conocer: si los tipos de Node se colaran en la app, `pnpm check`
+  // daría por bueno un `import fs from "node:fs"` que Vite rompería al
+  // empaquetar.
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.test.tsbuildinfo",
+    "target": "es2023",
+    "lib": ["ES2023", "DOM"],
+    "types": ["node", "vite/client"],
+    "skipLibCheck": true,
+
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "resolveJsonModule": true,
+    "esModuleInterop": true,
+
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "erasableSyntaxOnly": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  "include": ["src/**/*.test.ts", "src/**/*.bench.ts", "vitest.config.ts"]
+}

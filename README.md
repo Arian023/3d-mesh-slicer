@@ -45,17 +45,27 @@ pnpm dev
 ## Verificar los cambios
 
 ```bash
-pnpm check && pnpm build && pnpm lint
-node --experimental-strip-types scripts/verify-smooth.mjs      # erosion de la selección
-node --experimental-strip-types scripts/verify-through-cut.mjs  # corte completo
-node --experimental-strip-types scripts/verify-samples.mjs      # los STL de samples/
-node --experimental-strip-types scripts/bench-region-hover.mjs  # coste del preview
-node scripts/verify-3mf.mjs <salida.3mf>                        # un 3MF exportado
+pnpm check && pnpm test && pnpm lint && pnpm build
 ```
 
-Los scripts aceptan rutas de STL de fuera del repo para analizarlos:
+`pnpm test` son 172 tests con Vitest (~1 s), sin navegador: cubren la soldadura
+de vértices, la selección y el erosionado del borde, los booleanos de Manifold
+con volúmenes exactos, el parser y el exportador de 3MF, el historial, los
+modos de herramienta y los STL de `samples/`. Están junto al módulo que
+prueban, en `src/**/*.test.ts`, y también se typechean (`tsconfig.test.json`).
+
+Para medir rendimiento (no falla, solo informa):
 
 ```bash
-node --experimental-strip-types scripts/inspect-stl.mjs <ruta.stl>
-node --experimental-strip-types scripts/bench-csg.mjs <ruta.stl>
+pnpm bench                        # CSG y coste del hover
+MESH_BENCH_FACES=300000 pnpm bench  # a escala de escaneo real (tarda)
 ```
+
+Y con un STL real de fuera del repo (no se incluye; el `.gitignore` lo excluye):
+
+```bash
+MESH_SCAN_STL=/ruta/al/escaneo.stl pnpm test
+```
+
+La única verificación que sigue siendo manual es la de la UI en navegador
+(Chrome + CDP o los MCP), porque necesita WebGL. Ver `.ai/RULES.md`.

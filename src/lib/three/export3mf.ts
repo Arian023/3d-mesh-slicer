@@ -63,27 +63,37 @@ function meshXml(geo: THREE.BufferGeometry, indent: string): string {
   const n = pos.count;
   const lines: string[] = [];
 
-  lines.push(`${indent}<vertices>`);
+  // OJO: `<vertices>` y `<triangles>` van DENTRO de un `<mesh>`, que es lo que
+  // exige el esquema del core de 3MF:
+  //   <object id=".." type="model"><mesh><vertices/><triangles/></mesh></object>
+  // Sin el envoltorio `<mesh>` el archivo se descarga bien, se abre sin
+  // complaining en el visor, pero el laminador lo rechaza porque la malla no
+  // está en el sitio del esquema. El validador anterior (scripts/verify-3mf.mjs)
+  // no lo miraba: solo contaba `<vertex>` y `<triangle>`.
+  lines.push(`${indent}<mesh>`);
+
+  lines.push(`${indent}  <vertices>`);
   for (let i = 0; i < n; i++) {
     // 6 decimales: de sobra para mm y mantiene el archivo manejable.
     lines.push(
-      `${indent}  <vertex x="${pos.getX(i).toFixed(6)}" y="${pos
+      `${indent}    <vertex x="${pos.getX(i).toFixed(6)}" y="${pos
         .getY(i)
         .toFixed(6)}" z="${pos.getZ(i).toFixed(6)}"/>`,
     );
   }
-  lines.push(`${indent}</vertices>`);
+  lines.push(`${indent}  </vertices>`);
 
-  lines.push(`${indent}<triangles>`);
+  lines.push(`${indent}  <triangles>`);
   const hasIndex = !!geo.index;
   const triCount = hasIndex ? geo.index!.count / 3 : n / 3;
   for (let t = 0; t < triCount; t++) {
     const a = hasIndex ? geo.index!.getX(t * 3) : t * 3;
     const b = hasIndex ? geo.index!.getX(t * 3 + 1) : t * 3 + 1;
     const c = hasIndex ? geo.index!.getX(t * 3 + 2) : t * 3 + 2;
-    lines.push(`${indent}  <triangle v1="${a}" v2="${b}" v3="${c}"/>`);
+    lines.push(`${indent}    <triangle v1="${a}" v2="${b}" v3="${c}"/>`);
   }
-  lines.push(`${indent}</triangles>`);
+  lines.push(`${indent}  </triangles>`);
+  lines.push(`${indent}</mesh>`);
   return lines.join("\n");
 }
 
@@ -157,6 +167,45 @@ function safeName(name: string): string {
   );
 }
 
+/** Una pieza ya volcada a XML: lo que `build3mf` necesita. */
+export interface ExportablePiece {
+  name: string;
+  /** Color en `#RRGGBB`. */
+  color: string;
+  /** Geometría en coordenadas de mundo. */
+  geometry: THREE.BufferGeometry;
+}
+
+/**
+ * Construye el ZIP 3MF (sin DOM ni descarga) a partir de las piezas ya
+ * colocadas en coordenadas de mundo.
+ *
+ * Va separada de `export3mf` a propósito: lo que se tiene que poder PROBAR es
+ * el contenido del archivo, y un 3MF mal formado no da ningún error en el
+ * navegador — se descarga bien y el laminador lo rechaza en silencio. Con los
+ * bytes en la mano se puede comprobar la estructura, los índices y los colores.
+ */
+export function build3mf(pieces: ExportablePiece[]): Uint8Array {
+  const xmlPieces = pieces.map((p) => {
+    const geo = p.geometry;
+    geo.deleteAttribute("normal");
+    geo.deleteAttribute("uv");
+    geo.deleteAttribute("color");
+    return { name: p.name, color: p.color, meshXml: meshXml(geo, "      ") };
+  });
+  const str = (s: string) => new TextEncoder().encode(s);
+  return zipSync(
+    {
+      "[Content_Types].xml": str(CONTENT_TYPES),
+      "_rels/.rels": str(RELS),
+      "3D/3dmodel.model": str(modelXml(xmlPieces)),
+    },
+    // Nivel 0 (sin comprimir): un 3MF es un ZIP de un solo uso y comprimir el
+    // XML cuesta CPU para un archivo que se genera una vez y se borra.
+    { level: 0 },
+  );
+}
+
 /**
  * Exporta todas las piezas visibles a un único archivo 3MF conservando el
  * color de cada una. Devuelve el nombre del archivo.
@@ -167,33 +216,16 @@ export function export3mf(engine: ThreeEngine, filename?: string): string {
     throw new Error("No hay piezas visibles para exportar.");
   }
 
-  const pieces = targets.map((p) => {
+  const pieces = targets.map((p) => ({
+    name: p.name,
+    color: p.color,
     // Se exporta la geometría tal como se ve, con la transformación de mundo
     // aplicada: igual que el STL.
-    const geo = p.mesh.geometry.clone().applyMatrix4(p.mesh.matrixWorld);
-    geo.deleteAttribute("normal");
-    geo.deleteAttribute("uv");
-    geo.deleteAttribute("color");
-    return {
-      name: p.name,
-      color: p.color,
-      meshXml: meshXml(geo, "      "),
-    };
-  });
-
-  const str = (s: string) => new TextEncoder().encode(s);
-  const zip = zipSync(
-    {
-      "[Content_Types].xml": str(CONTENT_TYPES),
-      "_rels/.rels": str(RELS),
-      "3D/3dmodel.model": str(modelXml(pieces)),
-    },
-    // Nivel 0 (sin comprimir): un 3MF es un ZIP de un solo uso y comprimir el
-    // XML cuesta CPU para un archivo que se genera una vez y se borra.
-    { level: 0 },
-  );
+    geometry: p.mesh.geometry.clone().applyMatrix4(p.mesh.matrixWorld),
+  }));
 
   const name = `${safeName(filename ?? targets[0].name)}.3mf`;
-  saveBlob(zip, name);
+  saveBlob(build3mf(pieces), name);
+  for (const p of pieces) p.geometry.dispose();
   return name;
 }

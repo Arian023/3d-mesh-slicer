@@ -158,7 +158,6 @@ async function handle(mod: ManifoldModule, req: CsgRequest): Promise<void> {
       case "through": {
         progress(req.id, "Midiendo la región…");
         const r = splitThroughSelection(
-          mod,
           base,
           geo,
           faces,
