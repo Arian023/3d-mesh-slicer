@@ -6,6 +6,7 @@
   import { appState } from "../lib/stores.svelte.js";
   import { history } from "../lib/history.svelte.js";
   import type { SceneSnapshot } from "../lib/history.svelte.js";
+  import { loadSession, saveSession } from "../lib/session.js";
 
   let {
     engine = $bindable<ThreeEngine | null>(null),
@@ -29,6 +30,19 @@
     return "Pincel";
   }
 
+  // Persistencia best-effort (punto 5): guarda el estado 1,5 s después del
+  // último cambio. El arranque restaura lo que haya, incluida la escena
+  // vacía (así "limpiar" también persiste y no resucita piezas).
+  let persistTimer = 0;
+
+  function schedulePersist() {
+    if (!engine) return;
+    window.clearTimeout(persistTimer);
+    persistTimer = window.setTimeout(() => {
+      if (engine) void saveSession(engine.takeSnapshot());
+    }, 1500);
+  }
+
   function syncPieces() {
     if (!engine) return;
     appState.pieces = engine.pieces.map((p) => ({
@@ -45,6 +59,7 @@
         )
       : 0;
     appState.touch();
+    schedulePersist();
   }
 
   async function handleFiles(files: FileList | File[]) {
@@ -183,6 +198,22 @@
       (window as unknown as { __slicerEngine?: ThreeEngine }).__slicerEngine =
         eng;
     }
+    // Recuperación de sesión: si el navegador se cerró con trabajo dentro,
+    // se restaura tal cual (geometría + selección). No entra al historial:
+    // es el punto de partida, no una acción que deshacer.
+    void loadSession().then((snap) => {
+      if (!snap || !engine) return;
+      try {
+        engine.restoreSnapshot(snap);
+        const mesh = engine.getActiveMesh();
+        if (mesh) engine.fitCameraToObject(mesh);
+        syncPieces();
+        appState.statusMessage = "Sesión anterior recuperada";
+        snackbar("Sesión anterior recuperada", undefined, true);
+      } catch {
+        /* instantánea ilegible: se arranca limpio */
+      }
+    });
     syncPieces();
 
     const onDragOver = (e: DragEvent) => {
@@ -352,9 +383,18 @@
       }
     }, 300);
 
+    // Guardado al ocultar/cerrar: cubre el cierre antes de que salte el
+    // debounce de `schedulePersist`. Best-effort (puede no completarse).
+    const onPageHide = () => {
+      if (engine) void saveSession(engine.takeSnapshot());
+    };
+    window.addEventListener("pagehide", onPageHide);
+
     return () => {
       clearInterval(interval);
       clearInterval(interval2);
+      window.clearTimeout(persistTimer);
+      window.removeEventListener("pagehide", onPageHide);
       if (hoverRaf) cancelAnimationFrame(hoverRaf);
       hoverEvent = null;
       container.removeEventListener("dragover", onDragOver);

@@ -278,6 +278,13 @@
       }
     };
     window.addEventListener("keydown", onKey);
+    // Aviso al cerrar con trabajo dentro: solo si hay piezas (con la escena
+    // limpia no hay nada que perder y el aviso sería ruido). La sesión se
+    // guarda aparte (ver session.ts), esto es solo contra el cierre distraído.
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (appState.pieces.length > 0) e.preventDefault();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
     // Tour de bienvenida: solo en la primera visita (persistido en
     // localStorage). Se reabre con el botón (?) o con H.
     const tourTimer = window.setTimeout(() => {
@@ -285,6 +292,7 @@
     }, 700);
     return () => {
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("beforeunload", onBeforeUnload);
       window.clearTimeout(tourTimer);
     };
   });
