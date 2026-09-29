@@ -548,6 +548,33 @@ usuario: «se crea un capuchón en lugar de dividir la sección»):
   entiende. `.prettierignore` excluye `.agents/`; si el ruido vuelve, mirar ahí
   antes que en el código.
 
+## Despliegue (Caddy + Cloudflare Tunnel, verificado)
+
+- **Vite 8 = rolldown: `manualChunks` tiene que ser función.** Con objeto el
+  build avisa `Invalid type: Expected Function but received Object` y revienta
+  con `manualChunks is not a function`. Con función: `vendor-three` (687 KB),
+  `vendor-ui` (99 KB), `vendor-manifold` (45 KB), app (87 KB). Vite inyecta
+  `modulepreload` solo.
+- La clave de entrada del manifiesto es **`index.html`**, no `src/main.ts`
+  (`scripts/gen-caddy-preloads.mjs` la busca en los dos sitios). Tras cada
+  build hay que regenerar `deploy/preloads.snippet` (`pnpm deploy:preloads`):
+  los hashes cambian y un snippet viejo apunta a ficheros inexistentes.
+- **CSP verificada contra `dist/` con Chrome headless + CDP**
+  (`/tmp/opencode/deploy-audit.mjs`, sirve `dist/` con las cabeceras exactas
+  del Caddyfile): 0 errores de consola, `WebAssembly.compile` del
+  `manifold.wasm` real OK con `script-src 'self' 'wasm-unsafe-eval'` (sin
+  `unsafe-eval`), worker CSG `separate` sobre cubo OK con `worker-src 'self'`.
+  `style-src 'unsafe-inline'` lo exige m3-svelte. No reendurecer sin repetir
+  la auditoría.
+- OJO al interpretar volúmenes en tests sintéticos: un cubo con winding
+  invertido da `volume() === -1000` (signo = orientación). No es bug de
+  Manifold: en la auditoría se afirma sobre `|vol|`.
+- En `headless=new` siempre hay targets `browser_ui`/`service_worker` de serie
+  (2+2 en la 154.x): la trampa de foco de la sección CDP se refiere a
+  `browser_ui` tipo `chrome://omnibox-popup` que APARECE a mitad del test. La
+  auditoría de despliegue no usa clics trusted (drop sintético + evaluate),
+  así que no le afecta.
+
 ## Flujo de trabajo del repo
 
 - Commits **conventional por fase**: `feat(faseN): …`, `fix: …`, `chore: …`, `docs: …`.
