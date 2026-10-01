@@ -69,3 +69,8 @@ MESH_SCAN_STL=/ruta/al/escaneo.stl pnpm test
 
 La única verificación que sigue siendo manual es la de la UI en navegador
 (Chrome + CDP o los MCP), porque necesita WebGL. Ver `.ai/RULES.md`.
+
+## Licencia
+
+Este proyecto se distribuye bajo la licencia MIT. Consulta [`LICENSE.md`](LICENSE.md)
+o su [traducción al español](LICENSE.es.md).
