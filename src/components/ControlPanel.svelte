@@ -109,7 +109,7 @@
   // Recalcular el plano cuando cambia la pestaña activa, el número de caras
   // seleccionadas o la pieza activa. Es un efecto y no un watcher de cada
   // mousemove: el plano solo depende de la región, no del puntero.
-  $effect(() => {
+  function syncCutPreview() {
     // Se referencian para que el efecto se re-ejecute con estos cambios.
     void appState.uiTab;
     void appState.selectedCount;
@@ -117,12 +117,14 @@
     void appState.pieces.length;
     void appState.version;
     updateCutPreview();
-  });
+  }
+  $effect(syncCutPreview);
 
   /** Oculta el plano mientras hay una operación pesada en curso. */
-  $effect(() => {
+  function hideBusyCutPreview() {
     if (appState.busy && engine) engine.showCutPlane(null, 0);
-  });
+  }
+  $effect(hideBusyCutPreview);
 
   function activeMesh() {
     return engine?.getActiveMesh() ?? null;
@@ -722,7 +724,7 @@
         <div class="row">
           <Button
             variant="outlined"
-            iconType="full"
+            iconType="left"
             disabled={appState.pieces.length === 0 || appState.busy}
             title="Separar la pieza en sus sólidos independientes"
             onclick={() => void separate()}

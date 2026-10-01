@@ -227,6 +227,23 @@ módulo que prueban, en `src/**/*.test.ts`.
 
 ## UI: toggles y atajos (verificado en Chromium headless por CDP)
 
+- `TransformControls.mode` **no indica si la herramienta está activa**: conserva
+  el último modo (por defecto `translate`) después de `detach()`. El motor
+  guarda `transformMode` por separado y `setActivePiece()` reengancha el gizmo
+  solo si ese modo está activo. No comprobar `transform.mode` para decidir si
+  mostrarlo: hacía aparecer el gizmo al importar y lo dejaba sobre la pieza
+  anterior al cambiarla. Regresión cubierta en `engine.test.ts` con controles
+  reales de three, sin renderer WebGL.
+- En m3-svelte `Button iconType="full"` fija el ancho a 2,5 rem (tamaño `s`):
+  es solo-icono. Para icono **y texto** usar `iconType="left"`; verificado en
+  `package/buttons/Button.svelte` y en el botón «Separar piezas».
+- Los menús de la lista usan `popover="auto"` para salir del recorte del
+  `aside` (`overflow-x: hidden`). Comprobado en Chrome a 320 px y panel de
+  240 px: cinco acciones visibles, menú dentro del viewport y Escape devuelve
+  el foco sin apagar el gizmo. En listeners de `window`, verificar
+  `event.target instanceof Node` antes de `element.contains(event.target)`:
+  en `resize` el target es `Window`, y un cast TS lanza `TypeError` real.
+
 - PROHIBIDO el patrón `Button label + input checkbox + onclick` para toggles:
   un clic físico dispara el handler **2 veces** (clic del label + sintético
   reenviado al checkbox que burbujea al label) y el toggle se activa+desactiva

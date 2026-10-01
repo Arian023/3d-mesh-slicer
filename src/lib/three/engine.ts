@@ -76,6 +76,9 @@ export class ThreeEngine {
   /** Instantánea previa a un arrastre del gizmo (solo se publica si hubo cambio). */
   private pendingTransform: SceneSnapshot | null = null;
   private transformChanged = false;
+  // TransformControls.mode conserva "translate" incluso tras detach().
+  // Guardar aparte si la herramienta está realmente activada.
+  private transformMode: TransformMode = null;
 
   constructor(container: HTMLElement, events: EngineEvents) {
     this.container = container;
@@ -222,12 +225,13 @@ export class ThreeEngine {
   };
 
   setTransformMode(mode: TransformMode) {
-    if (!mode) {
+    this.transformMode = mode;
+    const active = this.activePieceId ? this.getActiveMesh() : null;
+    if (!mode || !active) {
       this.transform.detach();
       return;
     }
-    const active = this.getActiveMesh();
-    if (active) this.transform.attach(active);
+    this.transform.attach(active);
     this.transform.setMode(mode);
   }
 
@@ -242,11 +246,12 @@ export class ThreeEngine {
 
   setActivePiece(id: string | null) {
     this.activePieceId = id;
-    const mesh = this.getActiveMesh();
+    const mesh = id ? this.getActiveMesh() : null;
     if (mesh)
       this.selection.ensure(
         mesh as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>,
       );
+    this.setTransformMode(this.transformMode);
   }
 
   /** Radio del pincel en unidades de mundo, escalado al tamaño del modelo. */
@@ -306,14 +311,7 @@ export class ThreeEngine {
     };
     this.scene.add(mesh);
     this.pieces.push(piece);
-    this.activePieceId = piece.id;
-    this.selection.ensure(mesh);
-
-    // Re-enganchar gizmo a la pieza activa si hay modo de transformación.
-    const mode = this.transform.mode as TransformMode;
-    if (mode === "translate" || mode === "rotate" || mode === "scale") {
-      this.transform.attach(mesh);
-    }
+    this.setActivePiece(piece.id);
 
     this.fitCameraToObject(mesh);
     this.events.onPiecesChanged();
@@ -515,8 +513,7 @@ export class ThreeEngine {
     const piece: Piece = { id: `pieza-${pieceCounter}`, name, mesh, color };
     this.scene.add(mesh);
     this.pieces.push(piece);
-    this.activePieceId = piece.id;
-    this.selection.ensure(mesh);
+    this.setActivePiece(piece.id);
     if (opts.fitCamera) this.fitCameraToObject(mesh);
     this.events.onPiecesChanged();
     return piece;
@@ -614,7 +611,7 @@ export class ThreeEngine {
     p.mesh.geometry.dispose();
     (p.mesh.material as THREE.Material).dispose();
     if (this.activePieceId === id)
-      this.activePieceId = this.pieces[0]?.id ?? null;
+      this.setActivePiece(this.pieces[0]?.id ?? null);
     this.events.onPiecesChanged();
   }
 
@@ -683,6 +680,7 @@ export class ThreeEngine {
     if (!this.pieces.some((p) => p.id === this.activePieceId)) {
       this.activePieceId = this.pieces[0]?.id ?? null;
     }
+    this.setActivePiece(this.activePieceId);
     this.events.onPiecesChanged();
   }
 

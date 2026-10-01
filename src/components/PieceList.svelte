@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Icon, Button, Card, snackbar } from "m3-svelte";
+  import { Icon, Button, Card, MenuItem, snackbar } from "m3-svelte";
+  import OverflowMenu from "./OverflowMenu.svelte";
   import iconVisibility from "@ktibow/iconset-material-symbols/visibility";
   import iconVisibilityOff from "@ktibow/iconset-material-symbols/visibility-off";
   import iconDelete from "@ktibow/iconset-material-symbols/delete";
@@ -281,6 +282,35 @@
               <Icon icon={iconDelete} />
             </Button>
           </div>
+          <div class="overflow-actions">
+            <OverflowMenu label="Acciones de {piece.name}">
+              <MenuItem
+                icon={iconSelectAll}
+                onclick={() => togglePick(piece.id)}
+              >
+                {isPicked(piece.id)
+                  ? "Quitar del grupo de color"
+                  : "Añadir al grupo de color"}
+              </MenuItem>
+              <MenuItem
+                icon={piece.visible ? iconVisibility : iconVisibilityOff}
+                onclick={() => toggleVisible(piece.id)}
+              >
+                {piece.visible ? "Ocultar pieza" : "Mostrar pieza"}
+              </MenuItem>
+              <MenuItem icon={iconFilterAlt} onclick={() => isolate(piece.id)}>
+                {isolatedId === piece.id
+                  ? "Restaurar visibilidad"
+                  : "Aislar pieza"}
+              </MenuItem>
+              <MenuItem icon={iconDownload} onclick={() => download(piece.id)}>
+                Descargar STL
+              </MenuItem>
+              <MenuItem icon={iconDelete} onclick={() => remove(piece.id)}>
+                Eliminar pieza
+              </MenuItem>
+            </OverflowMenu>
+          </div>
         </div>
       {/each}
     {/if}
@@ -289,6 +319,7 @@
 
 <style>
   .list {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     padding: 0.75rem;
@@ -361,12 +392,14 @@
     cursor: pointer;
   }
   .name {
+    max-width: 100%;
     font-size: 0.9rem;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .meta {
+    max-width: 100%;
     font-size: 0.75rem;
     opacity: 0.7;
     white-space: nowrap;
@@ -374,7 +407,7 @@
     text-overflow: ellipsis;
   }
   .actions {
-    display: flex;
+    display: none;
     align-items: center;
     gap: 0;
     flex: 0 0 auto;
@@ -382,6 +415,18 @@
   }
   .actions :global(.m3-container) {
     padding: 0 0.35rem;
+  }
+  .overflow-actions {
+    flex: 0 0 auto;
+    margin-left: auto;
+  }
+  @container (min-width: 420px) {
+    .actions {
+      display: flex;
+    }
+    .overflow-actions {
+      display: none;
+    }
   }
   input[type="color"] {
     width: 1.75rem;

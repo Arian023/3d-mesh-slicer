@@ -299,14 +299,15 @@
 
   // Persistir el ancho y reajustar el renderer (el motor solo escucha
   // `window.resize`, así que hay que avisarle tras cada cambio).
-  $effect(() => {
+  function persistSideWidth() {
     try {
       localStorage.setItem("mesh-slicer:side-width", String(sideWidth));
     } catch {
       /* sin almacenamiento: el ajuste sigue funcionando en la sesión */
     }
     engine?.resize();
-  });
+  }
+  $effect(persistSideWidth);
 
   // Gancho solo-DEV para verificación por CDP (leer el estado de la UI desde
   // fuera: sliders, modo de selección, pestaña activa). En producción
@@ -512,6 +513,7 @@
   }
   .topbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 1rem;
     background: var(--m3c-surface-container);
@@ -539,9 +541,11 @@
   }
   .top-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.1rem;
     margin-left: auto;
-    flex-shrink: 0;
+    min-width: 0;
+    max-width: 100%;
     align-items: center;
   }
   /* El anclaje del tour necesita caja propia (driver.js mide su rectángulo):
@@ -555,6 +559,12 @@
     margin-left: 0;
   }
   .brand {
+    min-width: 0;
+  }
+  .brand > div {
+    min-width: 0;
+  }
+  .dot {
     flex-shrink: 0;
   }
   .divider {
@@ -651,11 +661,30 @@
     }
   }
   @media (max-width: 1100px) {
+    .top-actions:not(.left) {
+      flex: 1 1 100%;
+      justify-content: flex-end;
+    }
     .history-select {
-      display: none;
+      flex: 1 1 0;
     }
   }
   @media (max-width: 700px) {
+    .topbar {
+      padding: 0.6rem;
+      gap: 0.5rem;
+    }
+    .brand {
+      flex: 1 1 100%;
+    }
+    .top-actions:not(.left) {
+      justify-content: flex-start;
+    }
+    .history-select {
+      order: -1;
+      flex: 1 1 100%;
+      max-width: 100%;
+    }
     .subtitle {
       display: none;
     }
