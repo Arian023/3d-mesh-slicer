@@ -201,6 +201,7 @@ async function runOnMain(
         matrix,
         req.depth ?? 1,
         req.clearance ?? 0,
+        req.wholeRegion,
       );
       return out([r.remainder, r.extracted], r.area, 0);
     }

@@ -1,5 +1,5 @@
 // Fase 2: selección de caras con BVH (pincel / región / lazo) + utilidades.
-// Visualización mediante vertex colors (blanco = base, naranja = seleccionado).
+// Visualización por caras en una capa independiente (naranja = seleccionado).
 
 import * as THREE from "three";
 import {
@@ -71,6 +71,7 @@ interface SelData {
   adjacency: Map<number, number[]>;
   faceNormals: Float32Array;
   faceCount: number;
+  overlay: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 }
 
 function faceNormal(
@@ -105,7 +106,7 @@ export class SelectionManager {
   private cache = new Map<string, SelData>();
   private raycaster = new THREE.Raycaster();
 
-  /** Prepara una malla: BVH + atributo color + adyacencia. Idempotente. */
+  /** Prepara una malla: BVH, adyacencia y capa de resaltado. Idempotente. */
   ensure(mesh: StdMesh) {
     patchBVH();
     const geo = mesh.geometry;
@@ -176,12 +177,26 @@ export class SelectionManager {
       }
     }
 
+    const overlay = new THREE.Mesh(
+      new THREE.BufferGeometry(),
+      new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
+    );
+    overlay.name = "selection-overlay";
+    overlay.raycast = () => {};
+    mesh.add(overlay);
     this.cache.set(key, {
       selected: new Set(),
       hover: new Set(),
       adjacency,
       faceNormals: normals,
       faceCount,
+      overlay,
     });
   }
 
@@ -190,6 +205,12 @@ export class SelectionManager {
   }
 
   forget(mesh: StdMesh) {
+    const data = this.cache.get(mesh.uuid);
+    if (data) {
+      mesh.remove(data.overlay);
+      data.overlay.geometry.dispose();
+      data.overlay.material.dispose();
+    }
     this.cache.delete(mesh.uuid);
   }
 
@@ -221,6 +242,7 @@ export class SelectionManager {
     const center = hit.point.clone();
     mesh.worldToLocal(center);
     const sphere = new THREE.Sphere(center, radiusWorld);
+    const worldPoint = new THREE.Vector3();
     const geo = mesh.geometry;
     const pos = geo.attributes.position as THREE.BufferAttribute;
     const index = geo.index;
@@ -241,14 +263,13 @@ export class SelectionManager {
         vc.fromBufferAttribute(pos, f * 3 + 2);
       }
       tri.set(va, vb, vc);
-      // Distancia del centroide a la esfera como aproximación rápida.
-      const cx = (va.x + vb.x + vc.x) / 3;
-      const cy = (va.y + vb.y + vc.y) / 3;
-      const cz = (va.z + vb.z + vc.z) / 3;
-      const dx = cx - sphere.center.x,
-        dy = cy - sphere.center.y,
-        dz = cz - sphere.center.z;
-      if (dx * dx + dy * dy + dz * dz > sphere.radius * sphere.radius) return;
+      // Intersección real en mundo: también pinta triángulos grandes y piezas escaladas.
+      tri.a.applyMatrix4(mesh.matrixWorld);
+      tri.b.applyMatrix4(mesh.matrixWorld);
+      tri.c.applyMatrix4(mesh.matrixWorld);
+      tri.closestPointToPoint(hit.point, worldPoint);
+      if (worldPoint.distanceToSquared(hit.point) > radiusWorld * radiusWorld)
+        return;
       const has = data.selected.has(f);
       if (!erase && !has) {
         data.selected.add(f);
@@ -265,6 +286,19 @@ export class SelectionManager {
       geo as unknown as { boundsTree?: { shapecast: (o: unknown) => void } }
     ).boundsTree;
     if (tree) {
+      // Radio conservador en local; la aceptación exacta sigue siendo en mundo.
+      const e = mesh.matrixWorld.clone().invert().elements;
+      sphere.radius *= Math.sqrt(
+        e[0] ** 2 +
+          e[1] ** 2 +
+          e[2] ** 2 +
+          e[4] ** 2 +
+          e[5] ** 2 +
+          e[6] ** 2 +
+          e[8] ** 2 +
+          e[9] ** 2 +
+          e[10] ** 2,
+      );
       const box = new THREE.Box3().setFromCenterAndSize(
         sphere.center,
         new THREE.Vector3(
@@ -321,9 +355,9 @@ export class SelectionManager {
     out.add(startFace);
     while (queue.length > 0) {
       const f = queue.pop()!;
-      const fx = n[f * 3],
-        fy = n[f * 3 + 1],
-        fz = n[f * 3 + 2];
+      const fx = n[startFace * 3],
+        fy = n[startFace * 3 + 1],
+        fz = n[startFace * 3 + 2];
       for (const g of data.adjacency.get(f) ?? []) {
         if (visited.has(g)) continue;
         visited.add(g);
@@ -396,7 +430,7 @@ export class SelectionManager {
     return true;
   }
 
-  /** Crece por normales adyacentes desde la cara bajo el cursor. */
+  /** Región conexa cuyas normales se parecen a la cara bajo el cursor. */
   region(
     mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>,
     camera: THREE.Camera,
@@ -411,13 +445,7 @@ export class SelectionManager {
     if (data.hover.size > 0) {
       data.hover = new Set();
     }
-    const region = this.collectRegion(
-      mesh,
-      camera,
-      ndc,
-      maxAngleDeg,
-      HOVER_MAX_FACES,
-    );
+    const region = this.collectRegion(mesh, camera, ndc, maxAngleDeg, Infinity);
     if (region.size === 0) return 0;
     let changed = 0;
     for (const f of region) {
@@ -626,6 +654,7 @@ export class SelectionManager {
     for (const [, d] of this.cache) {
       d.selected.clear();
       d.hover = new Set();
+      d.overlay.visible = false;
     }
   }
 
@@ -638,24 +667,32 @@ export class SelectionManager {
       THREE.BufferAttribute | undefined;
     if (!data || !colorAttr) return;
     const index = geo.index;
-    const c = new THREE.Color();
-    for (let f = 0; f < data.faceCount; f++) {
-      c.setRGB(1, 1, 1);
-      // El hover va DEBAJO de la selección: si la cara ya está pintada, manda
-      // el naranja y el preview no parpadea al hacer clic.
-      if (data.hover.size > 0 && data.hover.has(f)) c.copy(HOVER);
-      if (data.selected.has(f)) c.copy(HIGHLIGHT);
-      if (index) {
-        for (let k = 0; k < 3; k++) {
-          const vi = index.getX(f * 3 + k);
-          colorAttr.setXYZ(vi, c.r, c.g, c.b);
-        }
-      } else {
-        for (let k = 0; k < 3; k++) {
-          colorAttr.setXYZ(f * 3 + k, c.r, c.g, c.b);
-        }
+    // Los colores por vértice soldado sangran a caras no seleccionadas.
+    // Dibujar solo las caras exactas, sin alterar índices ni la adyacencia.
+    (colorAttr.array as Float32Array).fill(1);
+    colorAttr.needsUpdate = true;
+    const faces = new Set([...data.hover, ...data.selected]);
+    const positions = new Float32Array(faces.size * 9);
+    const colors = new Float32Array(positions.length);
+    const pos = geo.attributes.position;
+    let offset = 0;
+    for (const f of faces) {
+      const c = data.selected.has(f) ? HIGHLIGHT : HOVER;
+      for (let k = 0; k < 3; k++) {
+        const vi = index ? index.getX(f * 3 + k) : f * 3 + k;
+        positions.set([pos.getX(vi), pos.getY(vi), pos.getZ(vi)], offset);
+        colors.set([c.r, c.g, c.b], offset);
+        offset += 3;
       }
     }
-    colorAttr.needsUpdate = true;
+    const overlayGeo = new THREE.BufferGeometry();
+    overlayGeo.setAttribute(
+      "position",
+      new THREE.BufferAttribute(positions, 3),
+    );
+    overlayGeo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    data.overlay.geometry.dispose();
+    data.overlay.geometry = overlayGeo;
+    data.overlay.visible = faces.size > 0;
   }
 }

@@ -10,6 +10,7 @@
 import * as THREE from "three";
 import type { ManifoldToplevel } from "manifold-3d";
 import { weldGeometry } from "./weld.js";
+import { closeSelectedSurface } from "./selection-solid.js";
 
 /** Cualquier instancia de Manifold (evita repetir el tipo gigante). */
 export type Manifold = InstanceType<ManifoldToplevel["Manifold"]>;
@@ -291,14 +292,14 @@ export interface ExtractResult {
   extracted: Manifold;
   /** La pieza original menos lo extraído. */
   remainder: Manifold;
-  /** Área proyectada de la región (mm²). */
+  /** Área de la superficie seleccionada (mm²). */
   area: number;
-  /** Volumen esperado del trozo: área × profundidad. */
+  /** Volumen nominal del tapón (área × profundidad), o real a todo espesor. */
   expectedVolume: number;
 }
 
 /**
- * «Aplicar corte»: la región pintada se extrae como pieza independiente, con
+ * «Extraer pieza»: la región pintada se extrae como pieza independiente, con
  * `depth` de material bajo la superficie. El resto de la pieza se queda con un
  * hueco ligeramente mayor (`clearance`) para que la pieza extraída vuelva a
  * entrar con juego.
@@ -306,7 +307,8 @@ export interface ExtractResult {
  * Detalle geométrico: el cortador sobresale `overshoot()` hacia fuera para que
  * el booleano no encuentre caras coplanares con la superficie seleccionada
  * (fuente clásica de fallos en CSG), y la pieza extraída se construye **sin**
- * holgura para que tenga el tamaño real.
+ * holgura e intersectada con la base para no fabricar material. `wholeRegion`
+ * cierra los bordes de la superficie pintada, sin dirección de cámara.
  */
 export function extractBySelection(
   mod: ManifoldModule,
@@ -316,7 +318,11 @@ export function extractBySelection(
   matrix: THREE.Matrix4,
   depth: number,
   clearance: number,
+  wholeRegion = false,
 ): ExtractResult {
+  if (wholeRegion) {
+    return extractClosedSelection(mod, base, geo, faces, matrix, clearance);
+  }
   if (depth <= 0) throw new Error("La profundidad debe ser mayor que 0.");
   const c = Math.max(clearance, 0);
 
@@ -333,11 +339,13 @@ export function extractBySelection(
   // Usar la misma para las dos hacía que la pieza extraída midiera
   // `depth + c + eps` y creciera con la holgura.
   const exact = buildPinSoup(geo, faces, matrix, 0, depth);
-  const extracted = soupToManifold(
+  const exactSolid = soupToManifold(
     mod,
     exact.positions,
     "La región seleccionada no forma un sólido válido.",
   );
+  const extracted = base.intersect(exactSolid);
+  exactSolid.delete();
   if (extracted.isEmpty()) {
     throw new Error(
       "La región seleccionada está vacía: pinta algo antes de cortar.",
@@ -351,7 +359,8 @@ export function extractBySelection(
     "No se pudo construir el cortador del corte.",
   );
 
-  const remainder = base.subtract(cutter);
+  const remainder = c === 0 ? base.subtract(extracted) : base.subtract(cutter);
+  cutter.delete();
   if (remainder.isEmpty()) {
     throw new Error("El corte vació la pieza: reduce la profundidad.");
   }
@@ -362,6 +371,72 @@ export function extractBySelection(
     area: exact.area,
     expectedVolume: exact.area * depth,
   };
+}
+
+/** Desprende la piel seleccionada cerrando solo sus uniones con el resto. */
+function extractClosedSelection(
+  mod: ManifoldModule,
+  base: Manifold,
+  geo: THREE.BufferGeometry,
+  faces: Set<number>,
+  matrix: THREE.Matrix4,
+  clearance: number,
+): ExtractResult {
+  const closed = closeSelectedSurface(geo, faces, matrix);
+  const cutters: Manifold[] = [];
+  let extracted: Manifold | undefined;
+  let remainder: Manifold | undefined;
+  let completed = false;
+  try {
+    const solid = geometryToManifold(mod, closed.geometry);
+    extracted = base.intersect(solid);
+    solid.delete();
+    if (clearance > 0) {
+      closed.geometry.computeBoundingBox();
+      const eps = overshoot(
+        closed.geometry.boundingBox!.getSize(new THREE.Vector3()).length(),
+      );
+      for (const cap of closed.capFaces) {
+        // Solo la unión con el resto necesita juego. No engordar toda la piel
+        // seleccionada ni proyectar un cortador a través de otras superficies.
+        const soup = buildPinSoup(
+          closed.caps,
+          cap,
+          new THREE.Matrix4(),
+          clearance,
+          eps,
+        );
+        cutters.push(
+          soupToManifold(mod, expandSoupForClearance(soup, clearance)),
+        );
+      }
+    }
+    const cutter = mod.Manifold.union([extracted, ...cutters]);
+    remainder = base.subtract(cutter);
+    cutter.delete();
+    if (extracted.isEmpty() || remainder.isEmpty()) {
+      throw new Error("La selección debe extraer solo una parte de la pieza.");
+    }
+    if (extracted.status() !== "NoError" || remainder.status() !== "NoError")
+      throw new Error(
+        "No se pudo cerrar la región. Limpia o rellena los bordes de la selección.",
+      );
+    completed = true;
+    return {
+      extracted,
+      remainder,
+      area: closed.area,
+      expectedVolume: closed.volume,
+    };
+  } finally {
+    closed.geometry.dispose();
+    closed.caps.dispose();
+    for (const cutter of cutters) cutter.delete();
+    if (!completed) {
+      extracted?.delete();
+      remainder?.delete();
+    }
+  }
 }
 
 const bbox = new THREE.Box3();

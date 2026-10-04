@@ -178,6 +178,7 @@ async function handle(mod: ManifoldModule, req: CsgRequest): Promise<void> {
           matrix,
           req.depth ?? 1,
           req.clearance ?? 0,
+          req.wholeRegion,
         );
         reply([r.remainder, r.extracted], r.area, 0);
         break;

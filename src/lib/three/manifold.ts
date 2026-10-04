@@ -164,7 +164,7 @@ export interface PlugResult {
 }
 
 /**
- * «Extraer pieza»: saca un tapón poco profundo de la región pintada.
+ * «Extraer pieza»: tapón o región cerrada por sus bordes, sin cámara.
  * `invertSide` decide cuál de los dos sólidos conserva nombre y color.
  */
 export async function extractPlug(
@@ -173,12 +173,14 @@ export async function extractPlug(
   clearance: number,
   invertSide: boolean,
   onProgress: (label: string) => void,
+  wholeRegion = false,
 ): Promise<PlugResult> {
-  if (depth <= 0) throw new Error("La profundidad debe ser mayor que 0.");
+  if (!wholeRegion && depth <= 0)
+    throw new Error("La profundidad debe ser mayor que 0.");
   const src = sourceFor(engine, true);
   // El worker devuelve [resto, tapón].
   const out = await runCsg(
-    { op: "plug", ...src, depth, clearance },
+    { op: "plug", ...src, depth, clearance, wholeRegion },
     onProgress,
   );
 

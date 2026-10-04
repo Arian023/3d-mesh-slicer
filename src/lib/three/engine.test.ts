@@ -4,6 +4,30 @@ import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { ThreeEngine, type Piece } from "./engine.js";
 import { SelectionManager, patchBVH } from "./selection.js";
 
+describe("preview de extracción", () => {
+  it("libera tapas y material al ocultar el preview, sin añadir una pieza", () => {
+    const engine = fixture();
+    const caps = new THREE.PlaneGeometry(2, 2);
+    let geometryDisposed = false;
+    let materialDisposed = false;
+    caps.addEventListener("dispose", () => (geometryDisposed = true));
+    engine.showExtractionPreview(caps);
+    const preview = engine.extractionPreview!;
+    preview.material.addEventListener(
+      "dispose",
+      () => (materialDisposed = true),
+    );
+    expect(engine.scene.children).toContain(preview);
+    expect(engine.pieces.length).toBe(2);
+    engine.showExtractionPreview(null);
+    expect(engine.extractionPreview).toBeNull();
+    expect(engine.scene.children).not.toContain(preview);
+    expect(geometryDisposed).toBe(true);
+    expect(materialDisposed).toBe(true);
+    cleanup(engine);
+  });
+});
+
 // Se ejercitan los métodos reales sin arrancar el renderer ni el bucle WebGL.
 // TransformControls y las mallas sí son instancias reales de three.
 function fixture() {

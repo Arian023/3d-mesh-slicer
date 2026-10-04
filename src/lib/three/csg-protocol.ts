@@ -28,6 +28,8 @@ export interface CsgRequest {
   normal?: [number, number, number];
   offset?: number;
   depth?: number;
+  /** Cierra los bordes de la superficie pintada, sin depender de la cámara. */
+  wholeRegion?: boolean;
   clearance?: number;
 }
 

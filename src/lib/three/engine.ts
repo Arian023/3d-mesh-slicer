@@ -66,6 +66,11 @@ export class ThreeEngine {
   cutPlane: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   /** Contorno del disco del corte: se lee mejor que subir la opacidad. */
   cutPlaneEdge: THREE.LineLoop<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+  /** Tapas locales de la extracción, en coordenadas de mundo. */
+  extractionPreview: THREE.Mesh<
+    THREE.BufferGeometry,
+    THREE.MeshBasicMaterial
+  > | null = null;
   pieces: Piece[] = [];
   activePieceId: string | null = null;
   events: EngineEvents;
@@ -530,6 +535,38 @@ export class ThreeEngine {
     this.orbit.update();
   }
 
+  /** Toma posesión de la geometría del preview y libera la anterior. */
+  showExtractionPreview(caps: THREE.BufferGeometry | null) {
+    if (this.extractionPreview) {
+      this.scene.remove(this.extractionPreview);
+      this.extractionPreview.geometry.dispose();
+      this.extractionPreview.material.dispose();
+      this.extractionPreview = null;
+    }
+    if (!caps) return;
+    if (!caps.index?.count) {
+      caps.dispose();
+      return;
+    }
+    const preview = new THREE.Mesh(
+      caps,
+      new THREE.MeshBasicMaterial({
+        color: 0xffc857,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.75,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+        wireframe: true,
+      }),
+    );
+    preview.raycast = () => {};
+    this.extractionPreview = preview;
+    this.scene.add(preview);
+  }
+
   /**
    * Muestra (o esconde) el plano por el que se partiría la pieza.
    *
@@ -694,6 +731,7 @@ export class ThreeEngine {
   }
 
   dispose() {
+    this.showExtractionPreview(null);
     window.removeEventListener("resize", this.handleResize);
     this.transform.detach();
     this.scene.remove(this.transform.getHelper());

@@ -9,6 +9,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import ManifoldInit from "manifold-3d";
+import { existsSync, readFileSync } from "node:fs";
+import { STLLoader } from "three/addons/loaders/STLLoader.js";
 import {
   bakedWorldGeometry,
   buildPinSoup,
@@ -23,6 +25,7 @@ import {
   type ManifoldModule,
 } from "./manifold-core.js";
 import { weldGeometry } from "./weld.js";
+import { closeSelectedSurface } from "./selection-solid.js";
 
 let mod: ManifoldModule;
 
@@ -352,6 +355,241 @@ describe("extractBySelection: «Extraer pieza» saca un tapón", () => {
     expect(() =>
       extractBySelection(mod, base(), geo, new Set(), IDENTITY, 2, 0),
     ).toThrow();
+  });
+
+  it("el tapón nunca fabrica material fuera de la pieza", () => {
+    const original = base();
+    const r = extractBySelection(mod, original, geo, top, IDENTITY, 15, 0);
+    // Con demasiada profundidad la extracción debe fallar, no producir un cubo de 30 mm.
+    expect(r.extracted.subtract(original).volume()).toBeCloseTo(0, 6);
+    expect(() =>
+      extractBySelection(mod, original, geo, top, IDENTITY, 30, 0),
+    ).toThrow(/vació/i);
+  });
+});
+
+describe("extracción por cierre local de la superficie seleccionada", () => {
+  const cupPath = process.env.MESH_CUP_STL ?? "samples/coffe-cup.stl";
+  it.skipIf(!existsSync(cupPath))(
+    "taza real: extrae la manija exterior sin dejar una lámina interna",
+    () => {
+      const bytes = readFileSync(cupPath);
+      const raw = new STLLoader().parse(
+        bytes.buffer.slice(
+          bytes.byteOffset,
+          bytes.byteOffset + bytes.byteLength,
+        ),
+      );
+      const geo = weldGeometry(raw);
+      const base = toManifold(geo);
+      const pos = geo.attributes.position;
+      const index = geo.index!;
+      const faces = new Set<number>();
+      for (let f = 0; f < index.count / 3; f++) {
+        if ([0, 1, 2].every((k) => pos.getY(index.getX(f * 3 + k)) > 47.5))
+          faces.add(f);
+      }
+      const r = extractBySelection(mod, base, geo, faces, IDENTITY, 3, 0, true);
+      const closed = closeSelectedSurface(geo, faces, IDENTITY);
+      expect(closed.capFaces.length).toBeGreaterThanOrEqual(2);
+      // El cierre no plano puede sobresalir mínimamente: el booleano lo limita
+      // a la base. La diferencia debe ser menor que 0,001 % del volumen.
+      expect(
+        Math.abs(r.extracted.volume() - closed.volume) / closed.volume,
+      ).toBeLessThan(1e-5);
+      const untouchedBody = base.trimByPlane([0, -1, 0], -47);
+      expect(r.extracted.intersect(untouchedBody).volume()).toBeCloseTo(0, 4);
+      expect(r.remainder.trimByPlane([0, -1, 0], -47).volume()).toBeCloseTo(
+        untouchedBody.volume(),
+        2,
+      );
+      const loose = extractBySelection(
+        mod,
+        base,
+        geo,
+        faces,
+        IDENTITY,
+        2.5,
+        0.2,
+        true,
+      );
+      expect(loose.extracted.volume()).toBeCloseTo(r.extracted.volume(), 4);
+      expect(loose.remainder.trimByPlane([0, -1, 0], -47).volume()).toBeCloseTo(
+        untouchedBody.volume(),
+        2,
+      );
+      closed.geometry.dispose();
+      closed.caps.dispose();
+      expect(r.extracted.status()).toBe("NoError");
+      expect(r.remainder.status()).toBe("NoError");
+      expect(r.extracted.volume()).toBeGreaterThan(100);
+      expect(r.extracted.volume() + r.remainder.volume()).toBeCloseTo(
+        base.volume(),
+        2,
+      );
+      expect(r.extracted.intersect(r.remainder).volume()).toBeCloseTo(0, 4);
+      expect(r.extracted.subtract(base).volume()).toBeCloseTo(0, 4);
+      const remainderGeo = manifoldToGeometry(r.remainder);
+      remainderGeo.computeBoundingBox();
+      expect(remainderGeo.boundingBox!.max.y).toBeLessThan(55);
+    },
+  );
+
+  function ringAndBody() {
+    const ringGeo = weldGeometry(new THREE.TorusGeometry(10, 2, 12, 48));
+    const ring = toManifold(ringGeo);
+    const body = mod.Manifold.cube([10, 10, 10], true).translate([30, 0, 0]);
+    const base = ring.add(body);
+    const geo = manifoldToGeometry(base);
+    const pos = geo.attributes.position;
+    const index = geo.index!;
+    const faces = new Set<number>();
+    for (let f = 0; f < index.count / 3; f++) {
+      if ([0, 1, 2].every((k) => pos.getX(index.getX(f * 3 + k)) < 15))
+        faces.add(f);
+    }
+    return { base, geo, faces, ring, body };
+  }
+
+  it("extrae todo el anillo sin contorno interno residual ni material inventado", () => {
+    const { base, geo, faces, ring, body } = ringAndBody();
+    const r = extractBySelection(mod, base, geo, faces, IDENTITY, 1, 0, true);
+    expect(r.extracted.status()).toBe("NoError");
+    expect(r.remainder.status()).toBe("NoError");
+    expect(r.extracted.volume()).toBeCloseTo(ring.volume(), 3);
+    expect(r.remainder.volume()).toBeCloseTo(body.volume(), 3);
+    expect(r.extracted.add(r.remainder).volume()).toBeCloseTo(base.volume(), 3);
+    expect(r.extracted.intersect(r.remainder).volume()).toBeCloseTo(0, 5);
+    expect(r.extracted.subtract(base).volume()).toBeCloseTo(0, 5);
+    expect(
+      r.extracted.intersect(mod.Manifold.cube([10, 10, 10], true)).isEmpty(),
+    ).toBe(true);
+  });
+
+  it("respeta transformación de mundo y holgura sin agrandar lo extraído", () => {
+    const { geo, faces } = ringAndBody();
+    const matrix = new THREE.Matrix4()
+      .makeRotationY(Math.PI / 2)
+      .setPosition(8, 4, 2);
+    const original = toManifold(bakedWorldGeometry(geo, matrix));
+    const exact = extractBySelection(
+      mod,
+      original,
+      geo,
+      faces,
+      matrix,
+      1,
+      0,
+      true,
+    );
+    const loose = extractBySelection(
+      mod,
+      original,
+      geo,
+      faces,
+      matrix,
+      1,
+      0.2,
+      true,
+    );
+    expect(exact.extracted.volume()).toBeCloseTo(loose.extracted.volume(), 5);
+    expect(exact.extracted.subtract(original).volume()).toBeCloseTo(0, 5);
+  });
+
+  it("rechaza selección vacía y selección que vacía toda la pieza", () => {
+    const geo = box(20);
+    const original = toManifold(geo);
+    const top = facesTowards(geo, new THREE.Vector3(0, 0, 1));
+    expect(() =>
+      extractBySelection(mod, original, geo, new Set(), IDENTITY, 1, 0, true),
+    ).toThrow(/pinta/i);
+    expect(() =>
+      extractBySelection(mod, original, geo, top, IDENTITY, 1, 0, true),
+    ).toThrow(/selección/i);
+    expect(() =>
+      extractBySelection(
+        mod,
+        original,
+        geo,
+        new Set(Array.from({ length: geo.index!.count / 3 }, (_, i) => i)),
+        IDENTITY,
+        1,
+        0,
+        true,
+      ),
+    ).toThrow(/solo una parte/i);
+  });
+
+  function attachedHandle() {
+    const body = mod.Manifold.cube([20, 4, 20], true).translate([0, -2, 0]);
+    const behind = mod.Manifold.cube([20, 2, 20], true).translate([0, -10, 0]);
+    const bottom = mod.Manifold.cube([4, 10, 4], true).translate([0, 5, -6]);
+    const top = mod.Manifold.cube([4, 10, 4], true).translate([0, 5, 6]);
+    const outer = mod.Manifold.cube([4, 4, 16], true).translate([0, 10, 0]);
+    const handle = mod.Manifold.union([bottom, top, outer]);
+    const base = mod.Manifold.union([body, behind, handle]);
+    const geo = manifoldToGeometry(base);
+    const pos = geo.attributes.position;
+    const index = geo.index!;
+    const faces = new Set<number>();
+    for (let f = 0; f < index.count / 3; f++) {
+      const ys = [0, 1, 2].map((k) => pos.getY(index.getX(f * 3 + k)));
+      if (ys.every((y) => y >= 0) && ys.some((y) => y > 0)) faces.add(f);
+    }
+    return { base, geo, faces, handle, body, behind };
+  }
+
+  it("cierra las dos uniones de una manija conectada sin tocar la pared de atrás", () => {
+    const { base, geo, faces, handle, body, behind } = attachedHandle();
+    const closed = closeSelectedSurface(geo, faces, IDENTITY);
+    expect(closed.capFaces.length).toBe(2);
+    const r = extractBySelection(mod, base, geo, faces, IDENTITY, 2.5, 0, true);
+    expect(handle.volume()).toBeCloseTo(512, 6);
+    expect(r.extracted.volume()).toBeCloseTo(512, 6);
+    expect(r.remainder.volume()).toBeCloseTo(2400, 6);
+    expect(r.extracted.intersect(body).volume()).toBeCloseTo(0, 6);
+    expect(r.extracted.intersect(behind).volume()).toBeCloseTo(0, 6);
+    expect(r.remainder.intersect(behind).volume()).toBeCloseTo(
+      behind.volume(),
+      6,
+    );
+    expect(r.extracted.intersect(r.remainder).volume()).toBeCloseTo(0, 6);
+    expect(r.extracted.volume() + r.remainder.volume()).toBeCloseTo(
+      base.volume(),
+      6,
+    );
+  });
+
+  it("la profundidad no cambia la región completa; la holgura solo afecta sus uniones", () => {
+    const { base, geo, faces, behind } = attachedHandle();
+    const exact = extractBySelection(
+      mod,
+      base,
+      geo,
+      faces,
+      IDENTITY,
+      0.5,
+      0,
+      true,
+    );
+    const loose = extractBySelection(
+      mod,
+      base,
+      geo,
+      faces,
+      IDENTITY,
+      20,
+      0.2,
+      true,
+    );
+    expect(loose.extracted.volume()).toBeCloseTo(exact.extracted.volume(), 6);
+    expect(loose.remainder.volume()).toBeLessThan(exact.remainder.volume());
+    expect(loose.remainder.intersect(behind).volume()).toBeCloseTo(
+      behind.volume(),
+      6,
+    );
+    expect(loose.extracted.status()).toBe("NoError");
+    expect(loose.remainder.status()).toBe("NoError");
   });
 });
 

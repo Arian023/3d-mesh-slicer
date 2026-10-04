@@ -25,6 +25,8 @@ description: "Implementar o depurar geometría de 3D Mesh Slicer: soldadura, Man
   [csg.worker.ts](../../../src/lib/three/csg.worker.ts): arranque WASM y ejecución.
 - [weld.ts](../../../src/lib/three/weld.ts) y
   [selection.ts](../../../src/lib/three/selection.ts): soldadura, BVH y selección.
+- [selection-solid.ts](../../../src/lib/three/selection-solid.ts): cierre local
+  de la superficie seleccionada y tapas reutilizadas por el preview y el CSG.
 
 ## Invariantes de malla
 
@@ -49,16 +51,31 @@ description: "Implementar o depurar geometría de 3D Mesh Slicer: soldadura, Man
   ponderados por área (`fitPlaneToFaces` → `splitThroughSelection`). Parte en dos;
   holgura 0 conserva volumen, holgura positiva retira una losa de ese grosor.
   No extruir la silueta pintada a través del modelo.
-- **Extraer pieza**: saca un tapón poco profundo (`extractBySelection`). Construir
+- **Extraer pieza / Región completa**: cerrar los contornos de la piel pintada
+  (`closeSelectedSurface`, `wholeRegion` en protocolo Worker). Mantener las
+  caras elegidas y triangulaciones locales con winding inverso en cada borde;
+  intersectar el sólido cerrado con la base. No usar dirección de cámara ni
+  normal media para extruir la región: llevaba paredes ajenas a la selección.
+  Requiere pintar la piel completa, incluidos lados y cara posterior; no inferir
+  automáticamente una parte desconocida desde una sola cara. El preview amarillo
+  usa las mismas tapas y se acota en UI para no cerrar selecciones masivas en el
+  hilo principal. La holgura se labra **solo junto a esas tapas**, no en toda la
+  superficie externa. Evidencia: `manifold-core.test.ts`, manija conectada en dos
+  puntos con pared detrás; regresión opcional `MESH_CUP_STL`/`coffe-cup.stl`.
+- **Tapón superficial** conserva la profundidad limitada. Construir
   dos sólidos: tapón exacto de profundidad `depth`, sin holgura; cortador con
   extensión exterior `eps`, profundidad `depth + c` y expansión radial `c`.
   Reutilizarlos hacía crecer el tapón con la holgura. `eps = max(1e-3, diagonal * 1e-4)`
   evita caras coplanares en el booleano.
+- Intersectar también el tapón con la base: devolver su extrusión directamente
+  fabricaba material fuera de superficies curvas. Es una capa/relieve, no una
+  alternativa para extraer todo el interior de una manija. No versionar STL privado.
 - **Encastre**: el cortador de la hembra debe penetrar en la pieza, no sobresalir
   solo hacia fuera. Validar volumen del macho (`A * 2d`) e intersección macho/hembra.
 
 Una superficie cerrada o banda de 360° puede cancelar la normal media: rechazar
-la selección degenerada. El plano debe atravesar el sólido; una cara exterior
+la selección degenerada **para el plano/tapón**, no para Región completa, que no
+depende de esa normal. El plano debe atravesar el sólido; una cara exterior
 plana puede dar un plano tangente. La altura de un casquete es `h = r - y`, no `y`;
 su volumen es `πh²(3r-h)/3`.
 
@@ -77,12 +94,24 @@ su volumen es `πh²(3r-h)/3`.
   diagnosticar `decompose().length` tras uniones incrementales.
 - `genus()` negativo puede indicar varios componentes, no invalidez. Usar
   `status()`, `decompose()` y volumen; volumen negativo también puede ser winding invertido.
+- En la taza, reintersectar el resto con un subconjunto derivado de la misma base
+  dio volumen mayor que el propio subconjunto por superficies coplanares. Para
+  verificar material conservado lejos del corte, comparar ambos con el **mismo
+  `trimByPlane`** y comprobar además conservación de volumen y disjunción entre
+  las dos piezas. Fuente: regresión de taza en `manifold-core.test.ts`.
 
 ## Selección y rendimiento
 
 - Instalar el parche BVH una sola vez; `faceIndex` identifica el triángulo.
-- El pincel reduce candidatos con `shapecast` pero acepta caras por **centroide**,
-  no por intersección exacta esfera-triángulo. Una cara grande puede quedar sin pintar.
+- El pincel reduce candidatos con `shapecast` y acepta por distancia exacta
+  punto-triángulo en mundo; considerar la escala en el radio local conservador.
+  Región compara normales con la **semilla**, no solo vecinos: comparar vecinos
+  propagaba la selección por toda una esfera suave. `selection.test.ts` cubre
+  triángulos grandes, escala no uniforme y límite angular de la región.
+- No pintar colores en vértices soldados para representar caras: sangran hacia
+  vecinos y dependen del orden de recorrido. `SelectionManager` dibuja una
+  capa hija no indexada con solo las caras seleccionadas/hover, sin raycast;
+  `forget` debe retirar y liberar esa capa (`selection.test.ts`).
 - `smooth()` erosiona el borde con `SMOOTH_EDGE_NEIGHBOURS = 2`; con 1 era inerte.
   Selección vacía o de toda una malla cerrada no tiene borde que erosionar.
 - Respetar `HOVER_MAX_FACES`: por encima, resaltar solo la cara bajo el cursor,

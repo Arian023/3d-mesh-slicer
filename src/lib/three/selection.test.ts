@@ -269,10 +269,8 @@ describe("región y hover", () => {
   });
 
   it("el ángulo de sensibilidad manda: más ángulo, más región", () => {
-    // En una malla curva la región se propaga de cara en cara comparando la
-    // normal con la del vecino, así que con 5° no sale del triángulo y con
-    // 30° recorre toda la esfera. El slider «Sensibilidad» (30 por defecto)
-    // es lo que decide hasta dónde llega.
+    // La normal de la semilla acota el crecimiento incluso en curvas suaves;
+    // comparar solo vecinos propagaba 30° por toda la esfera.
     const sel = new SelectionManager();
     sel.ensure(mesh);
     const camera = cameraAt();
@@ -285,6 +283,17 @@ describe("región y hover", () => {
     other.ensure(mesh);
     const wide = other.region(mesh, camera, ndc, 30, false);
     expect(wide).toBeGreaterThan(tight);
+    expect(wide).toBeLessThan(geo.index!.count / 6);
+    const data = other.data(mesh)!;
+    const seed = data.selected.values().next().value!;
+    for (const f of data.selected) {
+      const dot = [0, 1, 2].reduce(
+        (sum, k) =>
+          sum + data.faceNormals[f * 3 + k] * data.faceNormals[seed * 3 + k],
+        0,
+      );
+      expect(dot).toBeGreaterThanOrEqual(Math.cos(Math.PI / 6) - 1e-6);
+    }
   });
 
   it("Región con Alt (erase) quita lo que había pintado", () => {
@@ -353,6 +362,38 @@ describe("región y hover", () => {
     // Segundo setHover idéntico: devuelve false para noInvalidar el buffer de
     // color en cada movimiento de ratón.
     expect(sel.setHover(mesh, preview)).toBe(false);
+  });
+});
+
+describe("pincel y visualización precisa", () => {
+  it("pinta un triángulo grande aunque el centroide esté fuera del pincel; Alt lo borra", () => {
+    const mesh = meshOf(weldGeometry(new THREE.PlaneGeometry(100, 100)));
+    mesh.scale.set(2, 0.5, 1);
+    mesh.updateMatrixWorld(true);
+    const sel = new SelectionManager();
+    const camera = cameraAt(60);
+    expect(sel.brush(mesh, camera, new THREE.Vector2(0, 0), 0.1, false)).toBe(
+      2,
+    );
+    expect(sel.brush(mesh, camera, new THREE.Vector2(0, 0), 0.1, true)).toBe(2);
+    expect(sel.countFor(mesh)).toBe(0);
+  });
+
+  it("resalta solo las caras seleccionadas, sin sangrar a vértices vecinos", () => {
+    const mesh = meshOf(weldGeometry(new THREE.BoxGeometry(20, 20, 20)));
+    const sel = new SelectionManager();
+    sel.restore(mesh, [0]);
+    const overlay = sel.data(mesh)!.overlay;
+    expect(overlay.geometry.attributes.position.count).toBe(3);
+    expect(
+      Array.from(mesh.geometry.attributes.color.array).every((v) => v === 1),
+    ).toBe(true);
+    const before = mesh.geometry.index!.array.slice();
+    sel.setHover(mesh, new Set([0, 1]));
+    expect(overlay.geometry.attributes.position.count).toBe(6);
+    expect(mesh.geometry.index!.array).toEqual(before);
+    sel.forget(mesh);
+    expect(mesh.children).not.toContain(overlay);
   });
 });
 

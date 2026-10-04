@@ -32,6 +32,12 @@ Esta skill aporta reglas del proyecto, no sustituye documentación/autofixer Sve
   usar `gesture`, `deselect`, `output`. No emojis ni SVG personalizados; otro
   pack Material es excepción solo si falta el icono necesario.
 - Botones solo-icono: `title` y `aria-label` en español, y atajo en `title`.
+- Explicaciones de herramientas en `title` (tooltip nativo), no en párrafos
+  permanentes del panel. Mantener resultados y errores visibles. `SliderRow`
+  reenvía `hint` al wrapper y al input de m3; vincula además un texto oculto con
+  `aria-describedby` y `$props.id()` para lectores de pantalla. Los tipos de
+  `Slider` instalados no aceptan `aria-description` (`pnpm check`); no forzarlos
+  con casts. Fuente: `Slider.svelte` de m3 y QA de Chrome local del panel a 375 px.
 - **No usar `Button label + checkbox + onclick` como toggle**: el label reenvía
   otro clic y alterna dos veces. Usar botón real, `aria-pressed` y variante visual.
 
@@ -75,6 +81,12 @@ Esta skill aporta reglas del proyecto, no sustituye documentación/autofixer Sve
   `{ passive: false, capture: true }` y `stopPropagation()`. Retirar el listener
   con las mismas opciones. `preventDefault()` en burbuja no evita el zoom previo.
 - Mayús+arrastrar orbita sin pintar; desactivar hover con botones de puntero pulsados.
+- Alt+clic/trazo resta en pincel y región; en lazo guardar Alt al **iniciar** el
+  gesto, no exigir mantenerlo hasta soltar. El cursor avisa del borrado. Los
+  cursores del visor necesitan `!important`: `TransformControls` escribe
+  `cursor:auto` inline aun desactivado. Fuente: Chrome/Playwright local,
+  2026-10-03, taza: Región pintó 147 caras y Alt+clic volvió a 0; CSS computado
+  `crosshair`/`not-allowed`. Mover/cámara usan `grab`, Rotar `move`, Escala resize.
 - Mantener `LinearProgress`, busyLabel y snackbar para operaciones pesadas;
   el booleano debe ir al Worker (`slicer-geometry`), no congelar la UI tras un frame.
 
