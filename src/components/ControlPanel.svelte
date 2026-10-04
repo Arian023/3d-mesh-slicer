@@ -36,10 +36,30 @@
     splitThrough,
   } from "../lib/three/manifold.js";
   import { fitPlaneToFaces } from "../lib/three/manifold-core.js";
+  import { closeSelectedSurface } from "../lib/three/selection-solid.js";
   import { history } from "../lib/history.svelte.js";
   import type { ThreeEngine } from "../lib/three/engine.js";
 
   let { engine }: { engine: ThreeEngine | null } = $props();
+  let wholeRegion = $state(true);
+  let previewKind = $state<"plane" | "extract">("extract");
+  let extractionInfo = $state<{ volume: number; caps: number } | null>(null);
+  let extractionError = $state("");
+  const TRANSFORM_HELP =
+    "Arrastra el gizmo en el visor. Pulsa de nuevo el botón o Escape para salir del modo.";
+  const SELECTION_HELP =
+    "Alt + clic resta selección; Alt + rueda ajusta la herramienta; Mayús + arrastrar gira la cámara sin pintar.";
+  const CUT_HELP =
+    "Pinta una franja que cruce la pieza para partirla en dos por un plano. Ver plano muestra el corte; no extrae la región completa.";
+  const REGION_HELP =
+    "Pinta toda la superficie de la parte, incluidos los lados y la cara posterior. Se cierran sus bordes de unión, sin recortar material detrás ni depender de la cámara. Las tapas amarillas muestran el cierre.";
+  const PLUG_HELP =
+    "Extrae una capa de la profundidad elegida bajo la superficie pintada. Es un relieve superficial: no separa automáticamente una parte completa.";
+  const JOINT_HELP =
+    "Pinta la zona del encastre para crear una espiga macho y su hueco hembra. La holgura deja juego entre las partes.";
+  const SEPARATE_HELP =
+    "Divide la pieza activa en sólidos independientes. Úsalo si el archivo contiene varias partes sueltas antes de cortarlas.";
+  let extractionHint = $derived(wholeRegion ? REGION_HELP : PLUG_HELP);
 
   // Etiquetas cortas a propósito: con el panel en su ancho mínimo (240 px) cada
   // pestaña dispone de 53 px, y «Seleccionar» necesita 73 y se cortaba. Tres
@@ -67,21 +87,59 @@
   }
 
   // --- Vista previa del corte (Fase 11) -------------------------------------
-  // Ajusta un plano a la región pintada y lo dibuja. NO hace booleanos: por eso
-  // puede recalcularse en cada cambio de selección y seguir a 60 fps, cuando
-  // el corte real tarda de 1 a 4 segundos.
+  // Dibuja el plano o los cierres locales. Los booleanos siguen en el Worker.
+  // Acotar el preview evita cerrar mallas muy grandes en el hilo de la UI.
+  const MAX_EXTRACTION_PREVIEW_FACES = 20_000;
   let planeInfo = $state<{ area: number } | null>(null);
 
   function updateCutPreview() {
     if (!engine) return;
+    engine.showExtractionPreview(null);
+    extractionInfo = null;
+    extractionError = "";
     const mesh = engine.getActiveMesh();
-    if (!mesh || appState.selectedCount === 0) {
+    if (
+      !mesh ||
+      appState.selectedCount === 0 ||
+      appState.uiTab !== "cut" ||
+      appState.busy
+    ) {
       engine.showCutPlane(null, 0);
       planeInfo = null;
       return;
     }
     const data = engine.selection.data(mesh);
     if (!data || data.selected.size === 0) {
+      engine.showCutPlane(null, 0);
+      planeInfo = null;
+      return;
+    }
+    if (previewKind === "extract" && wholeRegion) {
+      engine.showCutPlane(null, 0);
+      planeInfo = null;
+      if (data.selected.size > MAX_EXTRACTION_PREVIEW_FACES) {
+        extractionError =
+          "Selección grande: los cierres se calculan al extraer, sin vista previa.";
+        return;
+      }
+      try {
+        const closed = closeSelectedSurface(
+          mesh.geometry,
+          data.selected,
+          mesh.matrixWorld,
+        );
+        engine.showExtractionPreview(closed.caps);
+        extractionInfo = {
+          volume: closed.volume,
+          caps: closed.capFaces.length,
+        };
+        closed.geometry.dispose();
+      } catch (err) {
+        extractionError = err instanceof Error ? err.message : String(err);
+      }
+      return;
+    }
+    if (previewKind !== "plane") {
       engine.showCutPlane(null, 0);
       planeInfo = null;
       return;
@@ -122,7 +180,10 @@
 
   /** Oculta el plano mientras hay una operación pesada en curso. */
   function hideBusyCutPreview() {
-    if (appState.busy && engine) engine.showCutPlane(null, 0);
+    if (appState.busy && engine) {
+      engine.showCutPlane(null, 0);
+      engine.showExtractionPreview(null);
+    }
   }
   $effect(hideBusyCutPreview);
 
@@ -230,6 +291,7 @@
         appState.clearance,
         appState.invertSide,
         (label) => (appState.busyLabel = label),
+        wholeRegion,
       );
       appState.statusMessage =
         `Extraído: ${res.plugName} (${res.trisPlug.toLocaleString("es")} tris, ` +
@@ -346,7 +408,7 @@
               ? "filled"
               : "tonal"}
             square
-            title="Mover (V · 1)"
+            title={`Mover (V · 1). ${TRANSFORM_HELP}`}
             aria-label="Mover"
             aria-pressed={appState.transformMode === "translate"}
             onclick={() =>
@@ -360,7 +422,7 @@
           <Button
             variant={appState.transformMode === "rotate" ? "filled" : "tonal"}
             square
-            title="Rotar (R · 2)"
+            title={`Rotar (R · 2). ${TRANSFORM_HELP}`}
             aria-label="Rotar"
             aria-pressed={appState.transformMode === "rotate"}
             onclick={() =>
@@ -374,7 +436,7 @@
           <Button
             variant={appState.transformMode === "scale" ? "filled" : "tonal"}
             square
-            title="Escala (S · 3)"
+            title={`Escala (S · 3). ${TRANSFORM_HELP}`}
             aria-label="Escala"
             aria-pressed={appState.transformMode === "scale"}
             onclick={() =>
@@ -387,14 +449,10 @@
           </Button>
         </ConnectedButtons>
 
-        <p class="hint">
-          Elige una herramienta y usa el gizmo en el visor. Pulsa de nuevo el
-          botón o <kbd>Escape</kbd> para salir del modo.
-        </p>
-
         <div class="row">
           <Button
             variant="text"
+            title="Eliminar todas las piezas de la escena. Puedes deshacer esta acción."
             disabled={appState.pieces.length === 0}
             onclick={() => {
               if (engine) history.checkpoint(engine, "Limpiar escena");
@@ -416,7 +474,7 @@
           <Button
             variant={appState.selectionMode === "brush" ? "filled" : "outlined"}
             square
-            title="Pincel (B · 4)"
+            title={`Pincel (B · 4). Arrastra para pintar las caras bajo el pincel. ${SELECTION_HELP}`}
             aria-label="Pincel"
             aria-pressed={appState.selectionMode === "brush"}
             onclick={() =>
@@ -432,7 +490,7 @@
               ? "filled"
               : "outlined"}
             square
-            title="Región (W · 5)"
+            title={`Región (W · 5). Previsualiza y selecciona caras conectadas con orientación similar. ${SELECTION_HELP}`}
             aria-label="Región"
             aria-pressed={appState.selectionMode === "region"}
             onclick={() =>
@@ -446,7 +504,7 @@
           <Button
             variant={appState.selectionMode === "lasso" ? "filled" : "outlined"}
             square
-            title="Lazo (L · 6)"
+            title="Lazo (L · 6). Arrastra para encerrar caras; mantén Alt al iniciar para restar. Mayús + arrastrar gira la cámara sin pintar."
             aria-label="Lazo"
             aria-pressed={appState.selectionMode === "lasso"}
             onclick={() =>
@@ -464,6 +522,7 @@
         {#if appState.selectionMode === "brush"}
           <SliderRow
             label="Tamaño pincel"
+            hint="Ajusta el tamaño del pincel. También puedes usar Alt + rueda en el visor."
             bind:value={appState.brushSize}
             min={1}
             max={60}
@@ -474,6 +533,7 @@
         {:else if appState.selectionMode === "region"}
           <SliderRow
             label="Sensibilidad región"
+            hint="Ángulo máximo respecto de la cara inicial. Un ángulo mayor selecciona una región más amplia. Alt + rueda también lo ajusta."
             bind:value={appState.regionAngle}
             min={5}
             max={90}
@@ -482,12 +542,6 @@
             format={(n) => `${n.toFixed(0)}°`}
             onreset={() => resetSlider("regionAngle")}
           />
-        {:else}
-          <p class="hint">
-            Elige una herramienta arriba para pintar. <kbd>Alt</kbd> + clic
-            borra la selección; <kbd>Alt</kbd> + rueda ajusta el tamaño o la
-            sensibilidad; <kbd>Mayús</kbd> + arrastrar gira la cámara sin pintar.
-          </p>
         {/if}
 
         <!-- «Junta» solo tiene sentido si la selección no está vacía: sin caras
@@ -495,6 +549,7 @@
         {#if appState.selectedCount > 0}
           <SliderRow
             label="Junta (Suavizar)"
+            hint="Número de pasadas al suavizar los bordes de la selección. Cada pasada reduce una capa del borde."
             bind:value={appState.smoothIterations}
             min={1}
             max={10}
@@ -509,7 +564,7 @@
           <Button
             variant="tonal"
             iconType="full"
-            title="Crear: expandir selección"
+            title="Expandir selección: añade una capa de caras vecinas al borde pintado."
             aria-label="Crear: expandir selección"
             disabled={appState.selectedCount === 0}
             onclick={() => selOp("grow")}
@@ -519,7 +574,7 @@
           <Button
             variant="tonal"
             iconType="full"
-            title="Suavizar bordes (Junta pasadas)"
+            title="Suavizar bordes: reduce el borde de la selección según las pasadas elegidas en Junta."
             aria-label="Suavizar bordes de la selección"
             disabled={appState.selectedCount === 0}
             onclick={() => selOp("smooth")}
@@ -529,7 +584,7 @@
           <Button
             variant="tonal"
             iconType="full"
-            title="Rellenar huecos"
+            title="Rellenar huecos: completa las zonas sin pintar encerradas por la selección."
             aria-label="Rellenar huecos de la selección"
             disabled={appState.selectedCount === 0}
             onclick={() => selOp("fill")}
@@ -539,7 +594,7 @@
           <Button
             variant="text"
             iconType="full"
-            title="Invertir selección"
+            title="Invertir selección: intercambia las caras pintadas y las no pintadas."
             aria-label="Invertir selección"
             disabled={appState.selectedCount === 0}
             onclick={() => selOp("invert")}
@@ -549,7 +604,7 @@
           <Button
             variant="text"
             iconType="full"
-            title="Limpiar selección"
+            title="Limpiar selección: quita todas las caras pintadas sin borrar la pieza."
             aria-label="Limpiar selección"
             disabled={appState.selectedCount === 0}
             onclick={() => selOp("clear")}
@@ -560,12 +615,9 @@
       </div>
     {:else}
       <div class="body" data-tour="cut">
-        <p class="hint">
-          «Holgura» es el juego entre las partes: lo que sobra al cortar o al
-          ensamblar. Sirve para «Aplicar corte», «Extraer pieza» y el encastre.
-        </p>
         <SliderRow
           label="Holgura"
+          hint="Juego entre las partes, en milímetros. Retira material al cortar, extraer o crear el encastre; no agranda la pieza extraída."
           bind:value={appState.clearance}
           min={0}
           max={0.5}
@@ -577,7 +629,12 @@
 
         <div class="row label">Corte por plano</div>
         <ConnectedButtons>
-          <Button variant="outlined" square label>
+          <Button
+            variant="outlined"
+            square
+            label
+            title="Corte por plano perpendicular al eje X."
+          >
             <input
               type="radio"
               name="axis"
@@ -586,7 +643,12 @@
             />
             X
           </Button>
-          <Button variant="outlined" square label>
+          <Button
+            variant="outlined"
+            square
+            label
+            title="Corte por plano perpendicular al eje Y."
+          >
             <input
               type="radio"
               name="axis"
@@ -595,7 +657,12 @@
             />
             Y
           </Button>
-          <Button variant="outlined" square label>
+          <Button
+            variant="outlined"
+            square
+            label
+            title="Corte por plano perpendicular al eje Z."
+          >
             <input
               type="radio"
               name="axis"
@@ -607,6 +674,7 @@
         </ConnectedButtons>
         <SliderRow
           label="Offset del plano"
+          hint="Desplazamiento del plano sobre el eje elegido, en milímetros. El plano debe atravesar la pieza."
           bind:value={appState.planeOffset}
           min={-100}
           max={100}
@@ -619,6 +687,7 @@
           <Button
             variant="filled"
             disabled={appState.pieces.length === 0 || appState.busy}
+            title="Parte la pieza activa con un plano perpendicular al eje elegido, en el desplazamiento indicado."
             onclick={() => void cutByPlane()}
           >
             {appState.busy ? "Cortando…" : "Cortar por plano"}
@@ -626,11 +695,6 @@
         </div>
 
         <div class="row label">Aplicar corte (partir en dos)</div>
-        <p class="hint">
-          Pinta una <strong>franja</strong> que cruce la pieza de lado a lado y esto
-          la parte en dos mitades que encajan. El disco cian del visor marca exactamente
-          por dónde se va a cortar.
-        </p>
         {#if planeInfo}
           <p class="hint plane-info">
             Plano ajustado a la zona pintada · área {planeInfo.area.toFixed(1)} mm²
@@ -638,39 +702,74 @@
         {/if}
         <div class="row">
           <Button
+            variant={previewKind === "plane" ? "tonal" : "outlined"}
+            title="Muestra el plano ajustado a la selección con un disco cian, sin realizar el corte."
+            aria-pressed={previewKind === "plane"}
+            disabled={appState.selectedCount === 0 || appState.busy}
+            onclick={() => (previewKind = "plane")}>Ver plano</Button
+          >
+          <Button
             variant="filled"
             disabled={appState.pieces.length === 0 ||
               appState.busy ||
               appState.selectedCount === 0}
-            title="Partir la pieza en dos por el plano que muestra el disco"
+            title={CUT_HELP}
             onclick={() => void applyCut()}
           >
             Aplicar corte
           </Button>
         </div>
 
-        <div class="row label">Extraer pieza (sacar un detalle)</div>
-        <p class="hint">
-          Saca un tapón de la profundidad que elijas, sin partir la figura. Para
-          imprimir unos ojos u otro detalle de otro color.
-        </p>
-        <SliderRow
-          label="Profundidad del tapón"
-          bind:value={appState.cutDepth}
-          min={0.5}
-          max={20}
-          step={0.5}
-          defaultValue={DEFAULTS.cutDepth}
-          format={(n) => `${n.toFixed(1)} mm`}
-          onreset={() => resetSlider("cutDepth")}
-        />
+        <div class="row label">Extraer pieza (zona pintada)</div>
+        <div class="row">
+          <Button
+            variant={wholeRegion ? "tonal" : "outlined"}
+            title={REGION_HELP}
+            aria-pressed={wholeRegion}
+            onclick={() => {
+              wholeRegion = true;
+              previewKind = "extract";
+            }}>Región completa</Button
+          >
+          <Button
+            variant={!wholeRegion ? "tonal" : "outlined"}
+            title={PLUG_HELP}
+            aria-pressed={!wholeRegion}
+            onclick={() => {
+              wholeRegion = false;
+              previewKind = "extract";
+            }}>Tapón superficial</Button
+          >
+        </div>
+        {#if extractionInfo}
+          <p class="hint">
+            {extractionInfo.caps} cierres · volumen previsto {extractionInfo.volume.toFixed(
+              1,
+            )} mm³
+          </p>
+        {:else if extractionError}
+          <p class="hint" role="status">{extractionError}</p>
+        {/if}
+        {#if !wholeRegion}
+          <SliderRow
+            label="Profundidad del tapón"
+            hint="Grosor de la capa superficial que se extrae, en milímetros. No se usa en Región completa."
+            bind:value={appState.cutDepth}
+            min={0.5}
+            max={20}
+            step={0.5}
+            defaultValue={DEFAULTS.cutDepth}
+            format={(n) => `${n.toFixed(1)} mm`}
+            onreset={() => resetSlider("cutDepth")}
+          />
+        {/if}
         <div class="row">
           <Button
             variant="tonal"
             disabled={appState.pieces.length === 0 ||
               appState.busy ||
               appState.selectedCount === 0}
-            title="Desprender la zona pintada como pieza independiente"
+            title={extractionHint}
             onclick={() => void extract()}
           >
             Extraer pieza
@@ -686,13 +785,9 @@
         </div>
 
         <div class="row label">Encastre macho-hembra</div>
-        <p class="hint">
-          Marca en <strong>Seleccionar</strong> la zona del encastre. El trozo se
-          queda pegado a la pieza y hace de espiga: sirve para unir dos partes sin
-          que se vean.
-        </p>
         <SliderRow
           label="Relieve del encastre"
+          hint="Profundidad del encastre macho-hembra, en milímetros. Pinta primero su zona en la pieza activa."
           bind:value={appState.reliefDepth}
           min={0}
           max={10}
@@ -708,7 +803,7 @@
             disabled={appState.pieces.length === 0 ||
               appState.busy ||
               appState.selectedCount === 0}
-            title="Talla la hembra en la pieza y genera el macho como pieza aparte"
+            title={JOINT_HELP}
             onclick={() => void createJoint()}
           >
             Crear encastre
@@ -716,17 +811,12 @@
         </div>
 
         <div class="row label">Reparar</div>
-        <p class="hint">
-          Algunos modelos traen varias partes sueltas en un solo archivo
-          (cabeza, patas, cuerpo) y eso rompe los cortes. «Separar piezas» las
-          divide en sólidos independientes.
-        </p>
         <div class="row">
           <Button
             variant="outlined"
             iconType="left"
             disabled={appState.pieces.length === 0 || appState.busy}
-            title="Separar la pieza en sus sólidos independientes"
+            title={SEPARATE_HELP}
             onclick={() => void separate()}
           >
             <Icon icon={iconSeparate} />
@@ -839,13 +929,6 @@
     color: #4dd8e6;
     opacity: 0.95;
     font-variant-numeric: tabular-nums;
-  }
-  kbd {
-    font-family: inherit;
-    font-size: 0.95em;
-    padding: 0 0.25rem;
-    border: 1px solid var(--m3c-outline-variant);
-    border-radius: 4px;
   }
   .status {
     font-size: 0.8rem;

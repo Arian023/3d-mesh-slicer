@@ -43,6 +43,7 @@
     "manifold-3d": "^3.5.4",
     "three": "^0.186.1",
     "three-mesh-bvh": "^0.9.15",
+    "tippy.js": "^6.3.7",
     "vite-plugin-functions-mixins": "^0.4.1"
   }
 }

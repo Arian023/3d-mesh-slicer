@@ -17,6 +17,30 @@
   let lassoCanvas: HTMLCanvasElement;
 
   let painting = false;
+  let altPressed = $state(false);
+  let shiftPressed = $state(false);
+  let pointerPressed = $state(false);
+  let lassoErase = false;
+  let cursor = $derived(
+    appState.busy
+      ? "wait"
+      : appState.selectionMode && !shiftPressed
+        ? altPressed
+          ? "not-allowed"
+          : "crosshair"
+        : appState.transformMode === "rotate"
+          ? "move"
+          : appState.transformMode === "scale"
+            ? "nwse-resize"
+            : pointerPressed
+              ? "grabbing"
+              : "grab",
+  );
+
+  function modifiers(e: KeyboardEvent) {
+    altPressed = e.altKey;
+    shiftPressed = e.shiftKey;
+  }
   let lassoPoints: Array<{ x: number; y: number }> = [];
   let lastSyncActive: string | null = null;
   // Trazo en curso: el estado previo solo entra al historial si el trazo
@@ -117,7 +141,7 @@
   }
 
   function applyHover(e: PointerEvent) {
-    if (!engine) return;
+    if (!engine || appState.selectionMode !== "region") return;
     const mesh = engine.getActiveMesh();
     if (!mesh) return;
     const ndc = engine.ndcFromEvent(e);
@@ -135,6 +159,11 @@
     const mesh = engine?.getActiveMesh();
     if (mesh) engine!.selection.setHover(mesh, null);
   }
+
+  function syncHoverMode() {
+    if (appState.selectionMode !== "region") clearHover();
+  }
+  $effect(syncHoverMode);
 
   function paintAt(e: PointerEvent) {
     if (!engine || !appState.selectionMode) return;
@@ -229,6 +258,7 @@
     };
 
     const onPointerDown = (e: PointerEvent) => {
+      pointerPressed = true;
       if (!engine || !appState.selectionMode) return;
       // Mayús + clic izquierdo = girar la cámara sin pintar. Sin esto, al
       // elegir una herramienta de selección el clic izquierdo queda
@@ -253,6 +283,7 @@
       engine.orbit.enabled = false;
       engine.transform.detach();
       if (appState.selectionMode === "lasso") {
+        lassoErase = e.altKey;
         lassoPoints = [canvasPos(e)];
         drawLasso();
         lassoCanvas.setPointerCapture(e.pointerId);
@@ -296,7 +327,7 @@
             engine.camera,
             lassoPoints,
             rect,
-            e.altKey,
+            lassoErase,
           );
           refreshCount();
         }
@@ -354,12 +385,6 @@
 
     // El preview se apaga al salir del puntero y al dejar de usar Región.
     const onPointerLeave = () => clearHover();
-    const interval2 = setInterval(() => {
-      if (appState.selectionMode !== "region" && hoverEvent) {
-        hoverEvent = null;
-        clearHover();
-      }
-    }, 250);
 
     container.addEventListener("dragover", onDragOver);
     container.addEventListener("dragleave", onDragLeave);
@@ -392,7 +417,6 @@
 
     return () => {
       clearInterval(interval);
-      clearInterval(interval2);
       window.clearTimeout(persistTimer);
       window.removeEventListener("pagehide", onPageHide);
       if (hoverRaf) cancelAnimationFrame(hoverRaf);
@@ -417,14 +441,32 @@
   }
 </script>
 
+<svelte:window
+  onkeydown={modifiers}
+  onkeyup={modifiers}
+  onpointerup={() => (pointerPressed = false)}
+  onblur={() => {
+    altPressed = false;
+    shiftPressed = false;
+    pointerPressed = false;
+  }}
+/>
+
 <div
   class="viewport-wrap"
   data-tour="viewport"
-  bind:this={container}
+  {@attach (node) => {
+    container = node;
+  }}
   class:dragging={appState.isDraggingFile}
-  class:painting={appState.selectionMode !== null}
+  style:--tool-cursor={cursor}
 >
-  <canvas class="lasso-layer" bind:this={lassoCanvas}></canvas>
+  <canvas
+    class="lasso-layer"
+    {@attach (node) => {
+      lassoCanvas = node;
+    }}
+  ></canvas>
   {#if appState.isDraggingFile}
     <div class="drop-hint">Suelta el .stl, .3mf o .obj aquí</div>
   {/if}
@@ -449,7 +491,9 @@
 </div>
 
 <input
-  bind:this={fileInput}
+  {@attach (node) => {
+    fileInput = node;
+  }}
   type="file"
   accept=".stl,.3mf,.obj"
   multiple
@@ -479,6 +523,8 @@
     border: 1px solid var(--m3c-outline-variant);
   }
   .viewport-wrap :global(canvas:not(.lasso-layer)) {
+    /* TransformControls escribe cursor:auto inline incluso estando desactivado. */
+    cursor: var(--tool-cursor) !important;
     display: block;
     width: 100% !important;
     height: 100% !important;
@@ -490,9 +536,6 @@
     height: 100%;
     pointer-events: none;
     z-index: 2;
-  }
-  .painting :global(canvas:not(.lasso-layer)) {
-    cursor: crosshair;
   }
   .dragging {
     outline: 2px dashed var(--m3c-primary);

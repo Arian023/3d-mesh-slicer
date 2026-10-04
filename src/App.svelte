@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Snackbar, LinearProgress, Button, Icon, snackbar } from "m3-svelte";
+  import { delegate } from "tippy.js";
+  import "tippy.js/dist/tippy.css";
   import iconUndo from "@ktibow/iconset-material-symbols/undo";
   import iconRedo from "@ktibow/iconset-material-symbols/redo";
   import iconUpload from "@ktibow/iconset-material-symbols/upload";
@@ -24,6 +26,66 @@
   import { export3mf } from "./lib/three/export3mf.js";
   import { hasSeenTour, startTour, isTourActive } from "./lib/tour.js";
   import type { ThreeEngine } from "./lib/three/engine.js";
+
+  function attachTooltips(root: HTMLElement) {
+    function moveTitle(element: Element) {
+      if (!element.hasAttribute("title")) return;
+      const title = element.getAttribute("title")?.trim();
+      if (title) element.setAttribute("data-tippy-content", title);
+      else element.removeAttribute("data-tippy-content");
+      element.removeAttribute("title");
+    }
+
+    function moveTitles(node: Element) {
+      moveTitle(node);
+      node.querySelectorAll("[title]").forEach(moveTitle);
+    }
+
+    moveTitles(root);
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        if (record.type === "attributes") {
+          const element = record.target as Element;
+          if (record.attributeName === "title") {
+            moveTitle(element);
+          } else {
+            const instance = (
+              element as Element & {
+                _tippy?: { setContent: (content: string) => void };
+              }
+            )._tippy;
+            instance?.setContent(
+              element.getAttribute("data-tippy-content") ?? "",
+            );
+          }
+        } else {
+          record.addedNodes.forEach((node) => {
+            if (node instanceof Element) moveTitles(node);
+          });
+        }
+      }
+    });
+    observer.observe(root, {
+      attributes: true,
+      attributeFilter: ["title", "data-tippy-content"],
+      childList: true,
+      subtree: true,
+    });
+
+    const tooltips = delegate(root, {
+      target: "[data-tippy-content]",
+      content: (element) => element.getAttribute("data-tippy-content") ?? "",
+      delay: 0,
+      duration: 120,
+      appendTo: () => document.body,
+      theme: "slicer",
+    });
+
+    return () => {
+      observer.disconnect();
+      tooltips.destroy();
+    };
+  }
 
   let engine = $state<ThreeEngine | null>(null);
   let viewportRef = $state<{ openFileDialog: () => void } | null>(null);
@@ -320,7 +382,7 @@
   });
 </script>
 
-<div class="app">
+<div class="app" {@attach attachTooltips}>
   <header class="topbar">
     <div class="brand">
       <span class="dot"></span>
@@ -501,6 +563,16 @@
 <Snackbar />
 
 <style>
+  :global(.tippy-box[data-theme~="slicer"]) {
+    background: var(--m3c-inverse-surface);
+    color: var(--m3c-inverse-on-surface);
+    font-size: 0.78rem;
+    line-height: 1.4;
+    max-width: min(320px, calc(100vw - 16px)) !important;
+  }
+  :global(.tippy-box[data-theme~="slicer"] > .tippy-arrow) {
+    color: var(--m3c-inverse-surface);
+  }
   .app {
     flex: 1;
     display: flex;

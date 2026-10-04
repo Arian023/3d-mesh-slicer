@@ -29,3 +29,8 @@ node scripts/make-samples.mjs
 El generador vuelve a leer los STL exportados con `STLLoader`, comprueba que
 Manifold los acepta como un sólido y ensaya cortes centrales en X, Y y Z,
 con conservación del volumen (tolerancia relativa de 0,0001 %).
+
+---
+
+Se incluye también modelo `taza.stl`, [diseñado por Tim (@staengle_3222999) y publicado en Printables](https://www.printables.com/model/1332702-modern-coffee-cup-3d-printable-design).
+Licencia Creative Commons de dominio público.

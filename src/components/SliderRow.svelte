@@ -6,6 +6,7 @@
 
   let {
     label,
+    hint,
     value = $bindable(),
     min,
     max,
@@ -15,6 +16,7 @@
     onreset,
   }: {
     label: string;
+    hint?: string;
     value: number;
     min: number;
     max: number;
@@ -24,6 +26,7 @@
     format?: (n: number) => string;
     onreset: () => void;
   } = $props();
+  const hintId = $props.id();
 
   function onAux(e: MouseEvent & { currentTarget: HTMLElement }) {
     if (e.button !== 1) return;
@@ -43,6 +46,7 @@
 
 <div
   class="slider-row"
+  title={hint}
   role="presentation"
   onauxclick={onAux}
   onmousedown={killAutoscroll}
@@ -60,7 +64,19 @@
       <Icon icon={iconReset} />
     </Button>
   </span>
-  <Slider bind:value {min} {max} {step} {format} />
+  <Slider
+    bind:value
+    {min}
+    {max}
+    {step}
+    {format}
+    title={hint}
+    aria-label={label}
+    aria-describedby={hint ? hintId : undefined}
+  />
+  {#if hint}
+    <span id={hintId} hidden>{hint}</span>
+  {/if}
 </div>
 
 <style>
