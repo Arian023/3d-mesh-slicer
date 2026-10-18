@@ -33,4 +33,5 @@ con conservación del volumen (tolerancia relativa de 0,0001 %).
 ---
 
 Se incluye también modelo `taza.stl`, [diseñado por Tim (@staengle_3222999) y publicado en Printables](https://www.printables.com/model/1332702-modern-coffee-cup-3d-printable-design).
-Licencia Creative Commons de dominio público.
+Este archivo se distribuye bajo [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/),
+según la página del autor, y no bajo la licencia MIT del código del proyecto.

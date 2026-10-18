@@ -22,6 +22,11 @@ servicios ni cambiar Cloudflare sin autorización explícita del usuario.
 
 ## Empaquetado
 
+- Con pnpm 12, añadir o cambiar `packageManager` puede requerir actualizar
+  también `packageManagerDependencies` del lockfile. Tras hacerlo, ejecutar
+  `pnpm install --no-frozen-lockfile` y comprobar `pnpm install --frozen-lockfile`
+  antes de dar por lista la CI. Verificado el 2026-10-18: sin regenerarlo falla
+  con `ERR_PNPM_FROZEN_LOCKFILE_WITH_OUTDATED_LOCKFILE`.
 - SPA estática: en runtime el servidor sirve archivos, no ejecuta CSG ni Node.
   Producción: `https://slicer.ari.net.ar/`.
 - `manifold.wasm` requiere import explícito `manifold-3d/manifold.wasm?url` y

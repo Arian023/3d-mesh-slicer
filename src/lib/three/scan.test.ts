@@ -29,14 +29,11 @@ import { bakedWorldGeometry, geometryToManifold } from "./manifold-core.js";
 /**
  * Dónde está el escaneo. Si se define `MESH_SCAN_STL` esa ruta es la ÚNICA que
  * se mira: así una errata se ve como «no encuentro este fichero» en vez de
- * que la prueba se salte en silencio usando otro archivo. Sin la variable se
- * buscan las rutas habituales de este proyecto.
+ * que la prueba se salte en silencio usando otro archivo. Sin la variable,
+ * la prueba se omite; no se buscan archivos personales en el equipo.
  */
-const RUTAS_HABITUALES = ["/home/arian/Descargas/Spanner-stl/Spanner-stl.stl"];
 const explicito = process.env.MESH_SCAN_STL;
-const candidatas = explicito ? [explicito] : RUTAS_HABITUALES;
-
-const ruta = candidatas.find((p) => existsSync(p));
+const ruta = explicito && existsSync(explicito) ? explicito : undefined;
 const motivo = ruta
   ? ""
   : explicito
